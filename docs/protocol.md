@@ -91,6 +91,19 @@ A push, sent unasked, has the same fields with `<post>postzoneinfo</post>`
 in place of `<response>getzoneinfo</response>`. Fields other than `system`
 may be absent.
 
+### Command and ack
+
+```xml
+<myclimate><post>postzoneinfo</post><setPoint>21</setPoint></myclimate>
+```
+
+```xml
+<myclimate><response>postzoneinfo</response><result>ok</result></myclimate>
+```
+
+Any subset of the zone info fields may be posted. The ack names no post:
+messages carry no request id.
+
 ### Delete
 
 `<myclimate><delete>connection</delete></myclimate>` ends the session.
@@ -118,7 +131,8 @@ may be absent.
 | evap | `boost` | – | `8` |
 
 Each type remembers its own mode and set point, restored when switching
-back to it; the zone selection is shared by all types.
+back to it; the zone selection is shared by all types. Zone changes sent
+while off are acknowledged but not applied.
 
 ## Session
 
@@ -129,11 +143,13 @@ back to it; the zone selection is shared by all types.
 - Idle limit: a session lives as long as requests keep coming. With none,
   the unit stops pushing after about four minutes and goes silent; it never
   closes the connection, and the next request gets a TCP reset.
+- Commands: the unit acknowledges a post within about a second.
 - Delete: the unit pushes zone info once more, then closes the connection.
 
 ## Unknowns
 
 - What the discovery reply's `status` means.
 - Whether a request soon after the pushes stop revives an idle session.
+- What a result other than `ok` looks like: none has been seen.
 - Whether evap `thermo`'s `setPoint` is a level rather than °C (PR #42, not
   captured).

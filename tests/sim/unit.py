@@ -4,8 +4,10 @@ It listens for discovery datagrams on loopback, connects back to the sender
 over TCP and answers requests with the captured timings (scaled by
 `time_scale`). It pushes its state on a cycle and stops serving a session
 left without requests for `idle_limit`: no more pushes, and a reset at the
-next request, as a real unit does. It uses only the standard library, so
-it does not depend on the code under test.
+next request, as a real unit does. Posts are taken as a real unit takes
+them: each type keeps its own mode and set point, and zone changes while
+off are acknowledged but not applied. It uses only the standard library,
+so it does not depend on the code under test.
 """
 
 import asyncio
@@ -18,11 +20,17 @@ from tests.fixtures import load_fixture
 _LOGGER = logging.getLogger(__name__)
 
 _END = b"</myclimate>"
+# What a unit remembers for each appliance type. The zone selection is one
+# list shared by all types, not remembered per type.
+_PER_TYPE = ("setPoint", "mode")
 
 # Captured timings, in seconds, before `time_scale`.
 DISCOVERY_REPLY_DELAY = 1.3
 INSTALLATION_DELAY = 1.4
 ZONE_INFO_DELAY = 1.3
+# Captured between 0.6 and 1.3 s.
+ACK_DELAY = 1.0
+_ACK_OK = b"<myclimate><response>postzoneinfo</response><result>ok</result></myclimate>"
 PUSH_CYCLE = 22.5
 # A session with no request for this long is dead: between the last push
 # seen (~223 s) and the first failed request (606 s) on a real unit;
@@ -39,6 +47,9 @@ class SimulatedUnit:
     Test hooks:
     - `tcp_port`: where to connect back; 0 never connects.
     - `received`: every request on the TCP connection, in order.
+    - `posts`: every posted command's fields, in order.
+    - `answer_posts = False`: posts are recorded but neither applied nor
+      acknowledged.
     - `close_session()`: drop the connection now.
     - `close_after`: close each connection this long after it is made
       (before `time_scale`); None never does.
@@ -68,8 +79,11 @@ class SimulatedUnit:
         self.state: dict[str, str] = {}
         self.room_temps: dict[str, str] = {}
         self._load_state(load_fixture(zone_info))
+        self._remembered = self._seed_memory()
         self.discovery_datagrams: list[bytes] = []
         self.received: list[bytes] = []
+        self.posts: list[dict[str, str]] = []
+        self.answer_posts = True
         self.connections = 0
         self._transport: asyncio.DatagramTransport | None = None
         self._writer: asyncio.StreamWriter | None = None
@@ -147,6 +161,46 @@ class SimulatedUnit:
             f"<serial>{self.serial}</serial><version>1.2.3</version>"
             "<port>10002</port><status>router</status></myclimate>"
         ).encode()
+
+    # -- posts ---------------------------------------------------------
+
+    def _seed_memory(self) -> dict[str, dict[str, str]]:
+        """What each type starts with: thermostat mode and a sensible set
+        point (evap: a level)."""
+        defaults = {"heat": "22", "cool": "24", "evap": "1"}
+        memory: dict[str, dict[str, str]] = {}
+        for appliance in ET.fromstring(self.installation.decode()).iter("appliance"):
+            kind = appliance.findtext("type", "")
+            if kind in defaults:
+                memory[kind] = {"mode": "thermo", "setPoint": defaults[kind]}
+        return memory
+
+    def _switch_type(self, new: str) -> None:
+        """Remember the current type's mode and set point, restore the new
+        one's. The zone selection stays as it is."""
+        current = self.state.get("type")
+        if current:
+            self._remembered[current] = {
+                key: self.state[key] for key in _PER_TYPE if key in self.state
+            }
+        for key in _PER_TYPE:
+            self.state.pop(key, None)
+        self.state.update(self._remembered.get(new, {}))
+
+    def apply_post(self, fields: dict[str, str]) -> None:
+        """Take posted fields as the unit does (no connection needed).
+
+        A post that switches type restores that type's own mode and set
+        point, except those it sets itself.
+        """
+        new_type = fields.get("type")
+        if new_type and new_type != self.state.get("type"):
+            self._switch_type(new_type)
+        for key, value in fields.items():
+            if key != "zoneList":
+                self.state[key] = value
+        if "zoneList" in fields and self.state.get("system") != "off":
+            self.state["zoneList"] = fields["zoneList"]
 
     # -- discovery and connection -------------------------------------
 
@@ -261,6 +315,15 @@ class SimulatedUnit:
             await asyncio.sleep(DELETE_CLOSE_DELAY * self.time_scale)
             if self._writer is writer:
                 self.close_session()
+        elif root.findtext("post") == "postzoneinfo":
+            fields = {
+                child.tag: child.text or "" for child in root if child.tag != "post"
+            }
+            self.posts.append(fields)
+            if not self.answer_posts:
+                return
+            self.apply_post(fields)
+            await self._send(_ACK_OK, ACK_DELAY)
 
 
 class _DiscoveryListener(asyncio.DatagramProtocol):
