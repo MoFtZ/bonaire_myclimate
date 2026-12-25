@@ -174,10 +174,19 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
     def _unreachable(self, state: MyClimateState) -> bool:
         return state.reconnect_failures >= self._thresholds.unavailable_after_attempts
 
+    def reachable(self, state: MyClimateState) -> bool:
+        """Connected, and not within the failures that mark the unit lost.
+
+        A session that is up but young after an outage still counts the
+        earlier failures until it has lasted `Timings.stable_after`.
+        """
+        return state.connected and not self._unreachable(state)
+
     @callback
     def _on_state(self, state: MyClimateState) -> None:
         unreachable = self._unreachable(state)
         if unreachable:
+            # Kept current for the connectivity sensor.
             self.data = BonaireData.of(state)
             self.async_set_update_error(_unreachable_error())
         else:

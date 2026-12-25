@@ -120,6 +120,10 @@ async def test_fixed_ids(
         (UNIQUE_ID, ENTITY_ID),
         (f"{UNIQUE_ID}_zone_1", "switch.bonaire_myclimate_zone_1"),
         (f"{UNIQUE_ID}_zone_2", "switch.bonaire_myclimate_zone_2"),
+        (
+            f"{UNIQUE_ID}_connectivity",
+            "binary_sensor.bonaire_myclimate_connectivity",
+        ),
     }
 
     devices = dr.async_entries_for_config_entry(

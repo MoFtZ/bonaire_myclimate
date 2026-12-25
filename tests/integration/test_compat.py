@@ -14,6 +14,7 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
+from homeassistant.components import binary_sensor
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_platform
@@ -44,6 +45,11 @@ PLAIN_CALLBACK = entity_platform.AddEntitiesCallback
 
 # Fallback: (the release that made it unnecessary, the new path detected).
 DETECTIONS = {
+    # compat(2026.10): drop this entry
+    "binary_sensor_const": (
+        (2026, 10),
+        compat.BinarySensorDeviceClass.__module__.endswith(".const"),
+    ),
     # compat(2025.1): drop this entry
     "service_call_hass": ((2025, 1), compat.SERVICE_CALL_HAS_HASS),
     # compat(2026.11): drop this entry
@@ -116,6 +122,13 @@ def test_schema_falls_back_to_voluptuous(hide: pytest.MonkeyPatch) -> None:
     hide.setitem(sys.modules, "probatio", None)
     # From 2026.9 Home Assistant aliases `voluptuous` to probatio.
     assert importlib.reload(schema).vol is sys.modules["voluptuous"]
+
+
+# compat(2026.10): delete this test
+def test_binary_sensor_device_class_falls_back(hide: pytest.MonkeyPatch) -> None:
+    hide.setitem(sys.modules, "homeassistant.components.binary_sensor.const", None)
+    fallback = importlib.reload(compat).BinarySensorDeviceClass
+    assert fallback is binary_sensor.BinarySensorDeviceClass
 
 
 # compat(2025.3): delete this test

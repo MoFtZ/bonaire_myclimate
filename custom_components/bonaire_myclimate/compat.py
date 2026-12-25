@@ -19,9 +19,20 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
     from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 else:
+    # In the component's const module, which the component no longer
+    # re-exports from; before, defined in the component itself.
+    # compat(2026.10): import BinarySensorDeviceClass from binary_sensor.const
+    try:
+        from homeassistant.components.binary_sensor.const import (
+            BinarySensorDeviceClass,
+        )
+    except ImportError:
+        from homeassistant.components.binary_sensor import BinarySensorDeviceClass
+
     # The config entry flavour of the callback; before it, platforms got the
     # plain one (same call).
     # compat(2025.3): import AddConfigEntryEntitiesCallback directly
@@ -65,5 +76,6 @@ __all__ = [
     "SERVICE_CALL_HAS_HASS",
     "UPDATE_FAILED_TRANSLATES",
     "AddConfigEntryEntitiesCallback",
+    "BinarySensorDeviceClass",
     "DhcpServiceInfo",
 ]

@@ -14,7 +14,11 @@ from .coordinator import BonaireConfigEntry, BonaireCoordinator, BonaireData
 from .myclimate.const import PORT_LOCAL
 from .services import async_setup_services
 
-PLATFORMS = [Platform.CLIMATE, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.CLIMATE,
+    Platform.SWITCH,
+]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
