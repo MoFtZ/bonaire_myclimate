@@ -132,7 +132,8 @@ messages carry no request id.
 
 Each type remembers its own mode and set point, restored when switching
 back to it; the zone selection is shared by all types. Zone changes sent
-while off are acknowledged but not applied.
+while off are acknowledged but not applied, and a zone change sent in
+`program` keeps `program`.
 
 ## Session
 
@@ -143,7 +144,12 @@ while off are acknowledged but not applied.
 - Idle limit: a session lives as long as requests keep coming. With none,
   the unit stops pushing after about four minutes and goes silent; it never
   closes the connection, and the next request gets a TCP reset.
-- Commands: the unit acknowledges a post within about a second.
+- Commands: the unit acknowledges a post within about a second. It answers
+  requests in order, so the zone info asked for after an ack shows the
+  command; a push may still carry the state from before it.
+- An ack is no proof that a field was applied; the zone info after it
+  shows what the unit did. A set point sent while another was set at the
+  wall was acknowledged, and the zone info after it showed the wall's.
 - Delete: the unit pushes zone info once more, then closes the connection.
 
 ## Unknowns
