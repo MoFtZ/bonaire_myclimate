@@ -31,7 +31,20 @@ Transmit = Callable[[int, bytes], None]
 
 
 class ConnectionLost(MyClimateError):
-    """There is no live session, or it ended before the reply."""
+    """There is no live session, or it ended before the reply; retryable.
+
+    `sent` tells whether the request went out. The session may have ended
+    because this very request got no reply; `str()` then says what was
+    missing.
+    """
+
+    def __init__(self, *, sent: bool, missing: str | None = None) -> None:
+        if missing is not None:
+            message = missing
+        else:
+            message = "connection lost" if sent else "not connected"
+        super().__init__(message)
+        self.sent = sent
 
 
 @dataclass(eq=False)
@@ -60,6 +73,7 @@ class Channel:
         self._timings = timings
         self._on_silence = on_silence
         self._generation: int | None = None
+        self._live = asyncio.Event()
         self._request: _Request | None = None
         self._turn = asyncio.Lock()
         # Loop time the latest request ended, or the channel opened.
@@ -80,13 +94,15 @@ class Channel:
         """The session on connection `generation` is live."""
         self._generation = generation
         self._last_request = asyncio.get_running_loop().time()
+        self._live.set()
 
     def close(self) -> None:
         """The live session is lost or being ended."""
         self._generation = None
+        self._live.clear()
         request = self._request
         if request is not None and not request.future.done():
-            request.future.set_exception(ConnectionLost("connection lost"))
+            request.future.set_exception(ConnectionLost(sent=True))
 
     def ack_received(self, generation: int, root: ET.Element) -> None:
         request = self._request
@@ -133,6 +149,10 @@ class Channel:
 
     # Requests
 
+    async def wait_live(self) -> None:
+        """Wait for a live session; the caller bounds it with a timeout."""
+        await self._live.wait()
+
     async def post(self, fields: Mapping[str, str]) -> ET.Element:
         """Send a post and return its ack.
 
@@ -174,7 +194,7 @@ class Channel:
         """Send `payload` and wait for its reply; the caller has the turn."""
         generation = self._generation
         if generation is None:
-            raise ConnectionLost("not connected")
+            raise ConnectionLost(sent=False)
         try:
             self._transmit(generation, payload)
         except NotConnectedError:
@@ -182,7 +202,7 @@ class Channel:
             # Closing here too only makes sure a retry cannot spin.
             if self._generation == generation:
                 self.close()
-            raise ConnectionLost("not connected") from None
+            raise ConnectionLost(sent=False) from None
         loop = asyncio.get_running_loop()
         request = _Request(generation, reply, loop.create_future())
         self._request = request
@@ -200,4 +220,4 @@ class Channel:
             self._on_silence(generation)
             if self._generation == generation:
                 self.close()
-        raise ConnectionLost(missing)
+        raise ConnectionLost(sent=True, missing=missing)
