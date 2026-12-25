@@ -1,11 +1,111 @@
 {
   "config": {
-    "abort": {
-      "single_instance_allowed": "Already configured. Only a single instance is allowed."
-    },
     "step": {
       "user": {
-        "description": "Set up the Bonaire MyClimate integration."
+        "description": "Add the Bonaire MyClimate system on your network. The unit allows one local connection at a time: close any other app connected to it first."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Bonaire MyClimate is already configured. Only one system is supported."
+    }
+  },
+  "entity": {
+    "climate": {
+      "bonaire": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "none": "None",
+              "eco": "Eco",
+              "boost": "Boost",
+              "comfort": "Comfort",
+              "program": "Program"
+            }
+          }
+        }
+      }
+    },
+    "switch": {
+      "zone": {
+        "name": "{zone_name} zone"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_key": {
+      "message": "A raw command field name must start with a letter and contain only letters, digits and underscores."
+    },
+    "last_zone": {
+      "message": "The last active zone cannot be turned off."
+    },
+    "system_off": {
+      "message": "Zones cannot be changed while the system is off."
+    },
+    "temperature_needs_mode": {
+      "message": "Choose a mode with the temperature, or turn the system on first."
+    },
+    "temperature_not_settable": {
+      "message": "The temperature cannot be set together with this mode."
+    },
+    "out_of_range": {
+      "message": "The value is out of range."
+    },
+    "unsupported": {
+      "message": "This MyClimate system does not support that."
+    },
+    "timeout": {
+      "message": "The MyClimate unit did not confirm the command in time."
+    },
+    "rejected": {
+      "message": "The MyClimate unit rejected the command."
+    },
+    "not_applied": {
+      "message": "The MyClimate unit accepted the command but did not apply it."
+    },
+    "stopped": {
+      "message": "Bonaire MyClimate stopped before the command finished."
+    },
+    "not_ready": {
+      "message": "The MyClimate unit has not reported its state yet."
+    },
+    "unreachable": {
+      "message": "Cannot reach the MyClimate unit."
+    },
+    "port_in_use": {
+      "message": "TCP port {port} is already in use, so the MyClimate unit cannot connect back. Another integration, or another Home Assistant on the same host, is using it."
+    },
+    "no_response": {
+      "message": "The MyClimate unit did not answer. Check that it is powered on and on the same network, and that no other app is connected to it."
+    },
+    "not_loaded": {
+      "message": "Bonaire MyClimate is not set up or not loaded."
+    }
+  },
+  "services": {
+    "send_raw_command": {
+      "name": "Send raw command",
+      "description": "Sends fields to the MyClimate unit exactly as given, without checks or merging. Use it for settings Home Assistant does not offer.",
+      "fields": {
+        "raw_command": {
+          "name": "Raw command",
+          "description": "Field names and values to send, for example system and zoneList."
+        },
+        "config_entry_id": {
+          "name": "Configuration entry",
+          "description": "The MyClimate system to send to. Optional: the loaded one is used."
+        }
+      }
+    }
+  },
+  "issues": {
+    "upgraded": {
+      "title": "Bonaire MyClimate changed zones and heat modes",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "description": "Zones are no longer climate presets: each zone is a switch, numbered as on the unit. Instead of the preset \"1,2\", turn on switch.bonaire_myclimate_zone_1 and switch.bonaire_myclimate_zone_2.\n\nHeat modes moved from fan modes to presets: econ is the preset eco, boost is boost, and thermo is none.\n\nUpdate your automations, scripts and dashboards. Delete any that worked around the fan cutting out when switching zones: Home Assistant handles it.\n\nSelect Submit once you have done this, to dismiss the notice."
+          }
+        }
       }
     }
   }

@@ -37,11 +37,30 @@ class TestInstallation(unittest.TestCase):
         self.assertEqual(inst.zone_names, {"1": "Living Rooms", "2": "Bedrooms"})
         self.assertTrue(inst.has(ApplianceType.HEAT))
         self.assertFalse(inst.has(ApplianceType.EVAP))
+        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ("1", "2"))
+        self.assertEqual(inst.zones_for(ApplianceType.EVAP), ())
+
+    def test_zone_name_falls_back_to_id(self):
+        inst = installation("installation.xml")
+        self.assertEqual(inst.zone_name("1"), "Living Rooms")
+        self.assertEqual(inst.zone_name("9"), "9")
 
     def test_common_only(self):
         inst = installation("installation_common.xml")
         self.assertEqual(inst.zones[ApplianceType.HEAT], ("Common",))
+        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ())
+        self.assertTrue(inst.has(ApplianceType.HEAT))
         self.assertEqual(inst.zone_names, {"Common": "Common"})
+
+    def test_common_is_a_zone_like_any_other(self):
+        root = messages.decode(
+            b"<myclimate><response>installation</response>"
+            b"<appliance><type>heat</type><zoneList>Common,1</zoneList></appliance>"
+            b"</myclimate>"
+        )
+        inst = Installation.from_xml(root)
+        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ("Common", "1"))
+        self.assertEqual(inst.zone_name("Common"), "Common")
 
     def test_evap_only(self):
         inst = installation("installation_evap.xml")
@@ -174,6 +193,52 @@ class TestZoneInfo(unittest.TestCase):
         self.assertIsNone(bad.type)
         self.assertIsNone(bad.system)
         self.assertEqual(bad.zone_list, ())
+
+    def test_with_fields_parses_like_a_report(self):
+        info = zone_info("zoneinfo_heat.xml")
+        changed = info.with_fields(
+            {"setPoint": "25", "zoneList": "2", "type": "cool", "mode": "fan"}
+        )
+        self.assertEqual(changed.set_point, 25)
+        self.assertEqual(changed.zone_list, ("2",))
+        self.assertIs(changed.type, ApplianceType.COOL)
+        self.assertEqual(changed.mode, "fan")
+        self.assertEqual(changed.field("setPoint"), "25")
+        # Untouched: other fields, the room temperatures and the original.
+        self.assertEqual(changed.system, "on")
+        self.assertEqual(changed.room_temp, info.room_temp)
+        self.assertEqual(changed.room_temps, info.room_temps)
+        self.assertEqual(info.set_point, 22)
+        self.assertIsNone(info.with_fields({"setPoint": "x"}).set_point)
+        self.assertIs(info.with_fields({}), info)
+
+    def test_with_fields_new_type_without_a_mode_has_no_mode(self):
+        # The unit restores the new type's own mode, unknown until reported.
+        info = zone_info("zoneinfo_heat.xml")
+        switched = info.with_fields({"system": "on", "type": "evap"})
+        self.assertIs(switched.type, ApplianceType.EVAP)
+        self.assertIsNone(switched.mode)
+        self.assertIsNone(switched.field("mode"))
+        # Same type, or a mode given: the mode stands.
+        self.assertEqual(info.with_fields({"type": "heat"}).mode, "thermo")
+        self.assertEqual(
+            info.with_fields({"type": "evap", "mode": "boost"}).mode, "boost"
+        )
+
+    def test_with_fields_new_type_has_no_old_set_point(self):
+        # The unit restores the new type's own, unknown until reported; the
+        # zones stay as reported meanwhile.
+        info = zone_info("zoneinfo_heat.xml")
+        switched = info.with_fields({"system": "on", "type": "cool"})
+        self.assertIsNone(switched.set_point)
+        self.assertEqual(switched.zone_list, info.zone_list)
+        # Given with the switch, or no switch: they stand.
+        given = info.with_fields({"type": "cool", "setPoint": "24", "zoneList": "2"})
+        self.assertEqual(given.set_point, 24)
+        self.assertEqual(given.zone_list, ("2",))
+        same = info.with_fields({"system": "on", "type": "heat"})
+        self.assertEqual(same.set_point, 22)
+        self.assertEqual(same.zone_list, info.zone_list)
 
 
 if __name__ == "__main__":
