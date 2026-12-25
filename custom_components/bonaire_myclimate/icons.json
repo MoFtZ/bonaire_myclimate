@@ -1,0 +1,21 @@
+{
+  "entity": {
+    "climate": {
+      "bonaire": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "comfort": "mdi:sofa",
+              "program": "mdi:calendar-clock"
+            }
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "send_raw_command": {
+      "service": "mdi:console"
+    }
+  }
+}
