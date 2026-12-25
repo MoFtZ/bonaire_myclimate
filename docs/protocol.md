@@ -117,6 +117,9 @@ may be absent.
 | evap | `manual`, `fan` | – | `1`–`8` |
 | evap | `boost` | – | `8` |
 
+Each type remembers its own mode and set point, restored when switching
+back to it; the zone selection is shared by all types.
+
 ## Session
 
 - Handshake: the unit connects a few seconds after the discovery broadcast,
