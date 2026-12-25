@@ -1,22 +1,29 @@
 """Requests and their replies on the live session.
 
-A zone info reply carries no request id: it names only `getzoneinfo`, which
-tells it from a push. So the channel has one request out at a time and
-takes the next reply on the same connection as the answer. It serves the
-live session only: the session opens it once the handshake is done and
-closes it when the session is lost, which fails the request in flight. A
-request that gets no reply in time means the session is dead (the unit
-goes silent on a session it no longer serves): the channel tells the
-session, which ends it.
+The unit's replies carry no request id: an ack is a `<result>` naming no
+post, and a zone info reply names only `getzoneinfo`. So the channel has
+one request out at a time and takes the next reply of its kind on the same
+connection as the answer. It serves the live session only: the session
+opens it once the handshake is done and closes it when the session is lost,
+which fails the request in flight. A request that gets no reply in time
+means the session is dead (the unit goes silent on a session it no longer
+serves): the channel tells the session, which ends it.
 """
 
 import asyncio
-from collections.abc import Callable
+import logging
+import xml.etree.ElementTree as ET
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
 
 from . import messages
-from .errors import MyClimateError, NotConnectedError
+from .errors import CommandError, CommandFailure, MyClimateError, NotConnectedError
+from .messages import MessageType
 from .models import ZoneInfo
 from .timings import Timings
+
+_LOGGER = logging.getLogger(__name__)
 
 # Sends on the connection with the given generation; raises
 # NotConnectedError, after closing the connection, if it cannot.
@@ -27,11 +34,19 @@ class ConnectionLost(MyClimateError):
     """There is no live session, or it ended before the reply."""
 
 
+@dataclass(eq=False)
+class _Request:
+    generation: int
+    reply: MessageType
+    future: "asyncio.Future[Any]"
+
+
 class Channel:
     """Send requests on the live session and pair them with their replies.
 
-    The caller waits for each request to end before sending the next.
-    `on_silence(generation)` is called when a request on the session
+    Callers take turns: a request waits until the one before it is answered
+    or has failed, as a second request out could take the first one's
+    reply. `on_silence(generation)` is called when a request on the session
     `generation` got no reply in time; the session then ends.
     """
 
@@ -45,8 +60,8 @@ class Channel:
         self._timings = timings
         self._on_silence = on_silence
         self._generation: int | None = None
-        # The request in flight: its connection and the future for its reply.
-        self._request: tuple[int, asyncio.Future[ZoneInfo]] | None = None
+        self._request: _Request | None = None
+        self._turn = asyncio.Lock()
         # Loop time the latest request ended, or the channel opened.
         self._last_request = 0.0
 
@@ -59,6 +74,8 @@ class Channel:
         """Seconds since the latest request ended, or the channel opened."""
         return asyncio.get_running_loop().time() - self._last_request
 
+    # The session's side
+
     def open(self, generation: int) -> None:
         """The session on connection `generation` is live."""
         self._generation = generation
@@ -67,8 +84,21 @@ class Channel:
     def close(self) -> None:
         """The live session is lost or being ended."""
         self._generation = None
-        if self._request is not None and not self._request[1].done():
-            self._request[1].set_exception(ConnectionLost("connection lost"))
+        request = self._request
+        if request is not None and not request.future.done():
+            request.future.set_exception(ConnectionLost("connection lost"))
+
+    def ack_received(self, generation: int, root: ET.Element) -> None:
+        request = self._request
+        if (
+            request is not None
+            and request.reply is MessageType.COMMAND_RESULT
+            and request.generation == generation
+            and not request.future.done()
+        ):
+            request.future.set_result(root)
+        else:
+            _LOGGER.debug("Ignoring an unexpected acknowledgement")
 
     def zone_info_received(
         self, generation: int, zone_info: ZoneInfo, *, reply: bool
@@ -78,10 +108,50 @@ class Channel:
         if (
             reply
             and request is not None
-            and request[0] == generation
-            and not request[1].done()
+            and request.reply is MessageType.ZONE_INFO
+            and request.generation == generation
+            and not request.future.done()
         ):
-            request[1].set_result(zone_info)
+            request.future.set_result(zone_info)
+
+    async def keep_alive(self) -> None:
+        """Ask for zone info if the channel has been quiet for
+        `keepalive_interval`, checked once it is this request's turn.
+
+        Raises ConnectionLost, as `get_zone_info` does.
+        """
+        async with self._turn:
+            if self.quiet_for() < self._timings.keepalive_interval:
+                return
+            _LOGGER.debug("Keeping the MyClimate session alive")
+            await self._exchange(
+                messages.ZONE_INFO_REQUEST,
+                MessageType.ZONE_INFO,
+                self._timings.response_timeout,
+                "no zone info",
+            )
+
+    # Requests
+
+    async def post(self, fields: Mapping[str, str]) -> ET.Element:
+        """Send a post and return its ack.
+
+        Raises ConnectionLost (also when there is no ack in time, which
+        ends the session), or CommandError(REJECTED) if the ack is not `ok`.
+        """
+        async with self._turn:
+            ack: ET.Element = await self._exchange(
+                messages.build_post(fields),
+                MessageType.COMMAND_RESULT,
+                self._timings.command_ack_timeout,
+                "no acknowledgement",
+            )
+        if not messages.command_ok(ack):
+            raise CommandError(
+                CommandFailure.REJECTED,
+                f"Rejected by the unit: {ack.findtext('result')!r}",
+            )
+        return ack
 
     async def get_zone_info(self) -> ZoneInfo:
         """Ask for zone info and return the reply, never a push.
@@ -89,11 +159,24 @@ class Channel:
         Raises ConnectionLost, also when there is no reply in time (which
         ends the session).
         """
+        async with self._turn:
+            zone_info: ZoneInfo = await self._exchange(
+                messages.ZONE_INFO_REQUEST,
+                MessageType.ZONE_INFO,
+                self._timings.response_timeout,
+                "no zone info",
+            )
+        return zone_info
+
+    async def _exchange(
+        self, payload: bytes, reply: MessageType, wait: float, missing: str
+    ) -> Any:
+        """Send `payload` and wait for its reply; the caller has the turn."""
         generation = self._generation
         if generation is None:
             raise ConnectionLost("not connected")
         try:
-            self._transmit(generation, messages.ZONE_INFO_REQUEST)
+            self._transmit(generation, payload)
         except NotConnectedError:
             # Transmit closed the connection, and the session this channel.
             # Closing here too only makes sure a retry cannot spin.
@@ -101,11 +184,11 @@ class Channel:
                 self.close()
             raise ConnectionLost("not connected") from None
         loop = asyncio.get_running_loop()
-        future: asyncio.Future[ZoneInfo] = loop.create_future()
-        self._request = (generation, future)
+        request = _Request(generation, reply, loop.create_future())
+        self._request = request
         try:
-            async with asyncio.timeout(self._timings.response_timeout):
-                return await future
+            async with asyncio.timeout(wait):
+                return await request.future
         except TimeoutError:
             pass
         finally:
@@ -117,4 +200,4 @@ class Channel:
             self._on_silence(generation)
             if self._generation == generation:
                 self.close()
-        raise ConnectionLost("no zone info")
+        raise ConnectionLost(missing)

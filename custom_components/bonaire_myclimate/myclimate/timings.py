@@ -9,6 +9,8 @@ class Timings:
 
     discovery_timeout: float = 10.0
     response_timeout: float = 5.0
+    # Acks were seen 0.6-1.3 s after the post.
+    command_ack_timeout: float = 3.0
     # A live session with no request for this long gets a zone info
     # request: the unit stops serving a session left idle for about 4
     # minutes (see docs/protocol.md).
