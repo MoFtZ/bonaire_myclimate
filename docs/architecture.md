@@ -47,6 +47,10 @@ channel and the latest zone info.
    10 s for the first two minutes, then every 30 s, then every 60 s.
    After three failures in a row the entities become unavailable; they
    come back once a session is stable.
+8. **Stop.** The session ends with a delete; the unit closes the
+   connection about 2.4 s later. The config flow's connection test waits
+   for that close, at most 3 s, so the entry's setup right after finds the
+   unit free.
 
 The values are in `Timings`, and the Home Assistant layer's own in the
 coordinator's `Thresholds`; tests scale both down.

@@ -446,6 +446,46 @@ class TestStop(SessionTestCase):
         self.assertIsNone(session.server)
         await self.assert_port_free(port)
 
+    async def stop_live_session(self, quiet_period: float, **options: Any) -> float:
+        """Stop a live session; how long the stop took, in seconds."""
+        session = await self.start_session(replace(FAST, quiet_period=quiet_period))
+        await until(lambda: self.live)
+        started = time.monotonic()
+        await session.stop(**options)
+        return time.monotonic() - started
+
+    async def test_stop_can_wait_until_the_unit_closes(self):
+        # The unit closes 2.4 s (scaled 0.024 s) after the delete; the quiet
+        # period only bounds the wait.
+        took = await self.stop_live_session(5.0, wait_for_close=True)
+        self.assertGreaterEqual(took, 0.02)
+        self.assertLess(took, 2.0)
+        self.assertFalse(self.unit.connected)
+
+    async def test_wait_for_close_bounded_by_quiet_period(self):
+        self.unit.close_after_delete = False
+        took = await self.stop_live_session(0.3, wait_for_close=True)
+        self.assertGreaterEqual(took, 0.25)
+        self.assertLess(took, 2.0)
+
+    async def test_plain_stop_does_not_wait_for_close(self):
+        self.unit.close_after_delete = False
+        took = await self.stop_live_session(5.0)
+        self.assertLess(took, 1.0)
+
+    async def test_cancelled_wait_for_close_still_releases_port(self):
+        self.unit.close_after_delete = False
+        session = await self.start_session(replace(FAST, quiet_period=5.0))
+        await until(lambda: self.live)
+        port = session.port
+        stopping = asyncio.ensure_future(session.stop(wait_for_close=True))
+        await until(lambda: b"<delete>" in self.unit.received[-1])
+        stopping.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await stopping
+        self.assertIsNone(session.server)
+        await self.assert_port_free(port)
+
 
 class TestPeerRule(SessionTestCase):
     async def test_other_host_refused_once_live(self):

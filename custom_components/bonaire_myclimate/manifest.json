@@ -5,6 +5,7 @@
   "codeowners": ["@bremor", "@boc-the-git", "@MoFtZ"],
   "config_flow": true,
   "dependencies": ["network"],
+  "dhcp": [{ "hostname": "gs_*", "macaddress": "20F85E*" }],
   "documentation": "https://github.com/bremor/bonaire_myclimate",
   "integration_type": "device",
   "iot_class": "local_push",

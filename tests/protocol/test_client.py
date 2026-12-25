@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import socket
+import time
 import unittest
 import xml.etree.ElementTree as ET
 from dataclasses import replace
@@ -170,6 +171,14 @@ class TestLifecycle(ClientTestCase):
         await client.start()
         await client.stop()
         self.assertEqual(len(self.states), 1)
+        self.assertFalse(self.states[-1].connected)
+
+    async def test_stop_can_wait_for_the_unit_to_close(self):
+        self.unit.close_after_delete = False
+        client = await self.start(replace(FAST, quiet_period=0.3))
+        started = time.monotonic()
+        await client.stop(wait_for_close=True)
+        self.assertGreaterEqual(time.monotonic() - started, 0.25)
         self.assertFalse(self.states[-1].connected)
 
     async def test_messages_ignored_once_stopping(self):

@@ -2,10 +2,17 @@
   "config": {
     "step": {
       "user": {
-        "description": "Add the Bonaire MyClimate system on your network. The unit allows one local connection at a time: close any other app connected to it first."
+        "description": "Add the Bonaire MyClimate system on your network. Home Assistant looks for the unit when you submit. The unit allows one local connection at a time: close any other app connected to it first."
+      },
+      "dhcp_confirm": {
+        "description": "A Bonaire MyClimate unit joined your network. Add it? The unit allows one local connection at a time: close any other app connected to it first."
       }
     },
+    "error": {
+      "cannot_connect": "No MyClimate unit answered. Check that it is powered on and on the same network as Home Assistant, that no other app is connected to it, and that nothing else uses TCP port 10003."
+    },
     "abort": {
+      "already_in_progress": "Bonaire MyClimate is already being set up.",
       "single_instance_allowed": "Bonaire MyClimate is already configured. Only one system is supported."
     }
   },

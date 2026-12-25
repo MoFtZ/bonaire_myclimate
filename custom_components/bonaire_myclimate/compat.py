@@ -9,7 +9,7 @@ checks in tests/integration/test_compat.py.
 """
 
 import inspect
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import ServiceCall
 from homeassistant.exceptions import HomeAssistantError
@@ -20,6 +20,7 @@ from homeassistant.helpers.update_coordinator import (
 
 if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 else:
     # The config entry flavour of the callback; before it, platforms got the
     # plain one (same call).
@@ -32,6 +33,15 @@ else:
         from homeassistant.helpers.entity_platform import (
             AddEntitiesCallback as AddConfigEntryEntitiesCallback,
         )
+
+    # A helper; before, DhcpServiceInfo lives in the dhcp integration, whose
+    # module needs that integration's requirements. The config flow uses it
+    # only as an annotation.
+    # compat(2025.2): import DhcpServiceInfo directly
+    try:
+        from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+    except ImportError:
+        DhcpServiceInfo = Any
 
 # Coordinators take their config entry; before, they read it from a context
 # set only during setup.
@@ -55,4 +65,5 @@ __all__ = [
     "SERVICE_CALL_HAS_HASS",
     "UPDATE_FAILED_TRANSLATES",
     "AddConfigEntryEntitiesCallback",
+    "DhcpServiceInfo",
 ]

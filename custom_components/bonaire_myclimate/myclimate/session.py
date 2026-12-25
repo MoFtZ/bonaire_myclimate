@@ -138,8 +138,13 @@ class Session:
         self._server = server
         self._task = self._create_task(self._run(), "myclimate session")
 
-    async def stop(self) -> None:
-        """End the session with a delete, cancel the loop and release the port."""
+    async def stop(self, *, wait_for_close: bool = False) -> None:
+        """End the session with a delete, cancel the loop and release the port.
+
+        With `wait_for_close`, it then waits until the unit closes the
+        connection, at most `quiet_period`, so the unit is ready for the
+        next client at once.
+        """
         self._stopped = True
         task, self._task = self._task, None
         server, self._server = self._server, None
@@ -156,8 +161,16 @@ class Session:
                 await asyncio.gather(task, return_exceptions=True)
             if server is not None and server.connected:
                 _LOGGER.debug("Ending the MyClimate session")
-                with contextlib.suppress(NotConnectedError):
+                lost = self._lost
+                try:
                     server.send(messages.DELETE_REQUEST)
+                except NotConnectedError:
+                    pass
+                else:
+                    if wait_for_close:
+                        with contextlib.suppress(TimeoutError):
+                            async with asyncio.timeout(self._timings.quiet_period):
+                                await lost.wait()
         finally:
             # Also when the caller is cancelled while waiting: a second stop
             # returns early, so this is the only chance to release the port.
@@ -208,9 +221,12 @@ class Session:
             waiter[1].set_result(root)
 
     def _handle_disconnect(self, generation: int) -> None:
-        if self._stopped or generation != self._session_generation:
+        if generation != self._session_generation:
             return
+        # Also once stopped: a stop may wait for it.
         self._lost.set()
+        if self._stopped:
+            return
         self._resolve_waiter()
         if self._channel.generation == generation:
             self._log_failure("closed", logging.INFO, "MyClimate connection closed")

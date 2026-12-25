@@ -32,6 +32,9 @@ class Timings:
         (120.0, 30.0),
         (300.0, 60.0),
     )
+    # The unit closes the connection about 2.4 s after a delete; a stop
+    # that waits for it waits at most this long.
+    quiet_period: float = 3.0
 
     def reconnect_interval(self, failing_for: float) -> float:
         """How far apart attempts start once reconnecting has failed this long.

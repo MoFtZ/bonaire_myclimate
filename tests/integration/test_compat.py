@@ -11,6 +11,7 @@ import importlib
 import os
 import sys
 from collections.abc import Generator
+from typing import Any
 
 import pytest
 from homeassistant.const import MAJOR_VERSION, MINOR_VERSION
@@ -51,6 +52,8 @@ DETECTIONS = {
     "probatio": ((2026, 9), schema.vol.__name__ == "probatio"),
     # compat(2025.3): drop this entry
     "add_entities_callback": ((2025, 3), CALLBACK is not PLAIN_CALLBACK),
+    # compat(2025.2): drop this entry
+    "dhcp_service_info": ((2025, 2), compat.DhcpServiceInfo is not Any),
     # compat(2024.12): drop this entry
     "update_failed_translation": ((2024, 12), compat.UPDATE_FAILED_TRANSLATES),
     # compat(2024.11): drop this entry
@@ -120,6 +123,12 @@ def test_add_entities_callback_falls_back(hide: pytest.MonkeyPatch) -> None:
     hide.delattr(entity_platform, "AddConfigEntryEntitiesCallback", raising=False)
     fallback = importlib.reload(compat).AddConfigEntryEntitiesCallback
     assert fallback is entity_platform.AddEntitiesCallback
+
+
+# compat(2025.2): delete this test
+def test_dhcp_service_info_falls_back(hide: pytest.MonkeyPatch) -> None:
+    hide.setitem(sys.modules, "homeassistant.helpers.service_info.dhcp", None)
+    assert importlib.reload(compat).DhcpServiceInfo is Any
 
 
 # compat(2025.1): delete this test

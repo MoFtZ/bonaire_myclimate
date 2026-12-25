@@ -70,10 +70,12 @@ jobs:
           # 2024.12.5: translated UpdateFailed; last before ServiceCall.hass.
           # compat(2025.1): drop the 2024.12 leg
           - {ha: "2024.12", ha_version: "2024.12.5", released: "2024-12-31", plugin: "0.13.195", python: "3.13"}
-          # 2025.1.4: ServiceCall.hass.
+          # 2025.1.4: ServiceCall.hass; last before DhcpServiceInfo moved to
+          # helpers.service_info.
           # compat(2025.2): drop the 2025.1 leg
           - {ha: "2025.1", ha_version: "2025.1.4", released: "2025-01-31", plugin: "0.13.205", python: "3.13"}
-          # 2025.2.5: last before AddConfigEntryEntitiesCallback.
+          # 2025.2.5: DhcpServiceInfo in helpers.service_info; last before
+          # AddConfigEntryEntitiesCallback.
           # compat(2025.3): drop the 2025.2 leg
           - {ha: "2025.2", ha_version: "2025.2.5", released: "2025-02-28", plugin: "0.13.215", python: "3.13"}
           # 2025.3.4: AddConfigEntryEntitiesCallback.

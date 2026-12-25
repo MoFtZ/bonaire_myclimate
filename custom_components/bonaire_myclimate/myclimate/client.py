@@ -103,11 +103,13 @@ class MyClimateClient:
             self._queue.start()
             self._started = True
 
-    async def stop(self) -> None:
+    async def stop(self, *, wait_for_close: bool = False) -> None:
         """Stop everything; safe to call more than once, also concurrently.
 
         Commands waiting or in flight fail at once with CommandError(STOPPED).
-        A stop during start() waits for it, then undoes it.
+        A stop during start() waits for it, then undoes it. With
+        `wait_for_close`, it waits for the unit to close the session (see
+        `Session.stop`).
         """
         async with self._lifecycle_lock:
             if self._stopped:
@@ -120,7 +122,7 @@ class MyClimateClient:
                 # is the only chance to release the port, clear ready and
                 # publish the disconnect.
                 try:
-                    await self._session.stop()
+                    await self._session.stop(wait_for_close=wait_for_close)
                 finally:
                     self._ready.clear()
                     self._publish(

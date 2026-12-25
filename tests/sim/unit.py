@@ -57,6 +57,8 @@ class SimulatedUnit:
     - `fan_off_bug_triggered`: a zone change went straight from lower
       zones to higher ones, with none in common.
     - `close_session()`: drop the connection now.
+    - `close_after_delete = False`: the connection stays open after a
+      delete.
     - `push_now()`: push the current state now, as the cycle does.
     - `external_change(**fields)`: a change made at the wall, pushed unless
       `push=False`.
@@ -97,6 +99,7 @@ class SimulatedUnit:
         self.ack_script: list[tuple[float, str | None]] = []
         self.after_post: Callable[[dict[str, str]], None] | None = None
         self.fan_off_bug_triggered = False
+        self.close_after_delete = True
         self.connections = 0
         self._transport: asyncio.DatagramTransport | None = None
         self._writer: asyncio.StreamWriter | None = None
@@ -343,7 +346,7 @@ class SimulatedUnit:
         elif root.findtext("delete") == "connection":
             await self._send(self.zone_info_xml(push=True), DELETE_PUSH_DELAY)
             await asyncio.sleep(DELETE_CLOSE_DELAY * self.time_scale)
-            if self._writer is writer:
+            if self.close_after_delete and self._writer is writer:
                 self.close_session()
         elif root.findtext("post") == "postzoneinfo":
             fields = {

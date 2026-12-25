@@ -38,9 +38,13 @@ cooling is supported from user reports but has not been tried on hardware.
 
 ## Setup
 
-**Settings > Devices & services > Add integration**, search for "Bonaire
-MyClimate" and submit. Home Assistant then looks for the unit and waits up to
-30 seconds for it; if no unit answers, it keeps trying.
+Home Assistant usually discovers the unit when its Wi-Fi module joins the
+network and offers it under **Settings > Devices & services**. Otherwise:
+**Add integration**, search for "Bonaire MyClimate" and submit.
+
+Home Assistant then looks for the unit and waits up to 30 seconds for it.
+If no unit answers, the form says so; check the points under
+[Setup finds no unit](#setup-finds-no-unit) and submit again.
 
 ## Entities
 
