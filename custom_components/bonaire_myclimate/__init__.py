@@ -9,7 +9,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONNECT_TIMEOUT, DOMAIN, ISSUE_UPGRADED
+from .const import CONNECT_TIMEOUT, DOMAIN, ISSUE_POWER_CYCLE, ISSUE_UPGRADED
 from .coordinator import BonaireConfigEntry, BonaireCoordinator, BonaireData
 from .myclimate.const import PORT_LOCAL
 from .services import async_setup_services
@@ -98,5 +98,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: BonaireConfigEntry) -> 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: BonaireConfigEntry) -> None:
-    """A notice about a removed entry no longer applies."""
+    """Deleting the integration leaves no notice behind."""
     ir.async_delete_issue(hass, DOMAIN, ISSUE_UPGRADED)
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_POWER_CYCLE)

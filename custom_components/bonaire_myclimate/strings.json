@@ -38,6 +38,22 @@
       }
     }
   },
+  "issues": {
+    "power_cycle_module": {
+      "title": "Bonaire MyClimate cannot reach the unit",
+      "description": "The unit has not answered for about five minutes. It allows one local connection at a time: first close any other app connected to it. If that does not help, power-cycle the Wi-Fi module (switch the unit off at the wall for a few seconds). This notice clears once the connection has held for about 30 seconds."
+    },
+    "upgraded": {
+      "title": "Bonaire MyClimate changed zones and heat modes",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "description": "Zones are no longer climate presets: each zone is a switch, numbered as on the unit. Instead of the preset \"1,2\", turn on switch.bonaire_myclimate_zone_1 and switch.bonaire_myclimate_zone_2.\n\nHeat modes moved from fan modes to presets: econ is the preset eco, boost is boost, and thermo is none.\n\nUpdate your automations, scripts and dashboards. Delete any that worked around the fan cutting out when switching zones: Home Assistant handles it.\n\nSelect Submit once you have done this, to dismiss the notice."
+          }
+        }
+      }
+    }
+  },
   "exceptions": {
     "invalid_key": {
       "message": "A raw command field name must start with a letter and contain only letters, digits and underscores."
@@ -100,18 +116,6 @@
         "config_entry_id": {
           "name": "Configuration entry",
           "description": "The MyClimate system to send to. Optional: the loaded one is used."
-        }
-      }
-    }
-  },
-  "issues": {
-    "upgraded": {
-      "title": "Bonaire MyClimate changed zones and heat modes",
-      "fix_flow": {
-        "step": {
-          "confirm": {
-            "description": "Zones are no longer climate presets: each zone is a switch, numbered as on the unit. Instead of the preset \"1,2\", turn on switch.bonaire_myclimate_zone_1 and switch.bonaire_myclimate_zone_2.\n\nHeat modes moved from fan modes to presets: econ is the preset eco, boost is boost, and thermo is none.\n\nUpdate your automations, scripts and dashboards. Delete any that worked around the fan cutting out when switching zones: Home Assistant handles it.\n\nSelect Submit once you have done this, to dismiss the notice."
-          }
         }
       }
     }

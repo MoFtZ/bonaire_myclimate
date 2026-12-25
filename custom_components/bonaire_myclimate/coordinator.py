@@ -3,6 +3,7 @@
 import asyncio
 import ipaddress
 import logging
+import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any
@@ -10,13 +11,14 @@ from typing import Any
 from homeassistant.components import network
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
 
 from .compat import COORDINATOR_TAKES_ENTRY, UPDATE_FAILED_TRANSLATES
-from .const import DOMAIN
+from .const import DOMAIN, ISSUE_POWER_CYCLE
 from .myclimate import (
     ApplianceType,
     DiscoveryTarget,
@@ -45,6 +47,8 @@ class Thresholds:
     # Entities become unavailable after this many failed reconnects in a
     # row, not on one lost session.
     unavailable_after_attempts: int = 3
+    # Reconnecting failing this long suggests power-cycling the Wi-Fi module.
+    repair_after: float = 300.0
 
 
 async def async_get_discovery_targets(hass: HomeAssistant) -> list[DiscoveryTarget]:
@@ -109,7 +113,9 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
     unless the data changed meanwhile. Entities become unavailable only
     once reconnecting has failed `Thresholds.unavailable_after_attempts` times,
     not on one lost session; one line is logged when the unit is reachable
-    again.
+    again. The power-cycle Repairs issue is raised once reconnecting has
+    failed for `Thresholds.repair_after` (checked at each report), and cleared
+    once a session has lasted `Timings.stable_after`.
     """
 
     config_entry: BonaireConfigEntry
@@ -142,6 +148,7 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
             self.config_entry = entry
         self._timings = timings or Timings()
         self._thresholds = thresholds or Thresholds()
+        self._issue_raised = False
         self._was_unreachable = False
         self._client = client_factory(
             targets=self.async_discovery_targets,
@@ -153,6 +160,10 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
     @property
     def client(self) -> MyClimateClient:
         return self._client
+
+    @property
+    def timings(self) -> Timings:
+        return self._timings
 
     async def async_discovery_targets(self) -> list[DiscoveryTarget]:
         return await async_get_discovery_targets(self.hass)
@@ -182,8 +193,15 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
         """
         return state.connected and not self._unreachable(state)
 
+    def _repair_due(self, state: MyClimateState) -> bool:
+        since = state.failing_since
+        if since is None:
+            return False
+        return time.monotonic() - since >= self._thresholds.repair_after
+
     @callback
     def _on_state(self, state: MyClimateState) -> None:
+        self._set_power_cycle_issue(self._repair_due(state))
         unreachable = self._unreachable(state)
         if unreachable:
             # Kept current for the connectivity sensor.
@@ -196,6 +214,26 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
                 _LOGGER.info("The Bonaire MyClimate unit is reachable again")
             self.async_set_updated_data(BonaireData.of(state))
         self._was_unreachable = unreachable
+
+    def _set_power_cycle_issue(self, raised: bool) -> None:
+        """Suggest a power cycle while reconnecting keeps failing."""
+        if raised:
+            if self._issue_raised:
+                return
+            self._issue_raised = True
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_POWER_CYCLE,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key=ISSUE_POWER_CYCLE,
+            )
+        else:
+            # Not guarded by the flag: the issue may be left from before a
+            # reload, which a new coordinator knows nothing of.
+            self._issue_raised = False
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_POWER_CYCLE)
 
     async def _async_update_data(self) -> BonaireData:
         if self._unreachable(self._client.state):
