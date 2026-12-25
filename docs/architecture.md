@@ -12,8 +12,8 @@ does are in [protocol.md](protocol.md).
 
 | Class or module | Owns |
 |---|---|
-| `MyClimateClient` | The facade callers use. Builds the pieces below and publishes one immutable `MyClimateState` through a callback. |
-| `Session` | The TCP server on port 10003, discovery, the handshake, the keep-alive, and the connection state (`connected`, `reconnect_failures`, `failing_since`). |
+| `MyClimateClient` | The facade callers use. Builds the pieces below and publishes one immutable `MyClimateState` through a callback. Keeps the last messages, the serial and addresses masked (`records`). |
+| `Session` | The TCP server on port 10003, discovery, the handshake, the keep-alive, and the connection state (`connected`, `reconnect_failures`, `failing_since`, `session_started`). |
 | `Channel` | Requests on the live session: one in flight (callers take turns), paired with the next reply of its kind. The session opens it after the handshake and closes it when the session ends; a request with no reply in time ends the session. |
 | `CommandQueue` | Which command runs next: merging, the merge window, the zone bridge, verification, deadlines, and the `pending` fields of commands not yet finished. |
 | `commands` | Builds and validates the fields of a command (pure functions). |

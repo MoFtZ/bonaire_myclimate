@@ -36,6 +36,7 @@ from .timings import Timings
 _LOGGER = logging.getLogger(__name__)
 
 TargetsLookup = Callable[[], Awaitable[list[DiscoveryTarget]]]
+RawHandler = Callable[[str, bytes], None]
 
 
 class Session:
@@ -61,6 +62,7 @@ class Session:
         create_task: TaskFactory,
         on_zone_info: Callable[[ZoneInfo], None],
         on_change: Callable[[], None],
+        on_raw: RawHandler | None = None,
         timings: Timings | None = None,
         server_factory: Callable[..., DeviceServer] = DeviceServer,
         local_port: int = PORT_LOCAL,
@@ -70,6 +72,7 @@ class Session:
         self._create_task = create_task
         self._on_zone_info = on_zone_info
         self._on_change = on_change
+        self._on_raw = on_raw
         self._timings = timings or Timings()
         self._server_factory = server_factory
         self._local_port = local_port
@@ -82,6 +85,8 @@ class Session:
         self.connected = False
         self.reconnect_failures = 0
         self.failing_since: float | None = None
+        # time.monotonic() when the live session started; None without one.
+        self.session_started: float | None = None
         self.installation: Installation | None = None
         self.discovery: DiscoveryReply | None = None
 
@@ -126,7 +131,10 @@ class Session:
         if self._server is not None or self._stopped:
             return
         server = self._server_factory(
-            self._handle_message, self._handle_disconnect, port=self._local_port
+            self._handle_message,
+            self._handle_disconnect,
+            port=self._local_port,
+            on_raw=self._on_raw,
         )
         # Nobody may connect until we are discovering.
         server.allow_any_peer(False)
@@ -152,6 +160,7 @@ class Session:
         # closed (nothing else would: disconnects are ignored once stopped).
         self._channel.close()
         self.connected = False
+        self.session_started = None
         self._resolve_waiter()
         try:
             if task is not None:
@@ -250,6 +259,7 @@ class Session:
         """The live session is lost: close the channel and report it."""
         self._channel.close()
         self.connected = False
+        self.session_started = None
         self._on_change()
 
     def _resolve_waiter(self) -> None:
@@ -297,6 +307,7 @@ class Session:
         if generation is None:
             return False
         self.connected = True
+        self.session_started = time.monotonic()
         self._channel.open(generation)
         self._on_change()
         stable = asyncio.get_running_loop().call_later(
