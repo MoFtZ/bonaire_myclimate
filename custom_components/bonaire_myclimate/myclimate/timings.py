@@ -11,6 +11,10 @@ class Timings:
     response_timeout: float = 5.0
     # Acks were seen 0.6-1.3 s after the post.
     command_ack_timeout: float = 3.0
+    # Tries of a command that went out but got no answer (each ends its
+    # session); one that could not be sent does not count.
+    command_attempts: int = 3
+    command_deadline: float = 30.0
     # A live session with no request for this long gets a zone info
     # request: the unit stops serving a session left idle for about 4
     # minutes (see docs/protocol.md).
