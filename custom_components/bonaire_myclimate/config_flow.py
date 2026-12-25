@@ -11,6 +11,8 @@ class BonaireConfigFlow(ConfigFlow, domain=DOMAIN):
     """Confirm, then create the entry; setup finds the unit."""
 
     VERSION = 1
+    # Minor version 2: the notice of what changed was raised (__init__.py).
+    MINOR_VERSION = 2
 
     async def async_step_user(
         self,

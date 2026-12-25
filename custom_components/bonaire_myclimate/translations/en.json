@@ -96,5 +96,17 @@
         }
       }
     }
+  },
+  "issues": {
+    "upgraded": {
+      "title": "Bonaire MyClimate changed zones and heat modes",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "description": "Zones are no longer climate presets: each zone is a switch, numbered as on the unit. Instead of the preset \"1,2\", turn on switch.bonaire_myclimate_zone_1 and switch.bonaire_myclimate_zone_2.\n\nHeat modes moved from fan modes to presets: econ is the preset eco, boost is boost, and thermo is none.\n\nUpdate your automations, scripts and dashboards. Delete any that worked around the fan cutting out when switching zones: Home Assistant handles it.\n\nSelect Submit once you have done this, to dismiss the notice."
+          }
+        }
+      }
+    }
   }
 }

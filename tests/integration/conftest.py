@@ -60,7 +60,7 @@ def use_sim(unit: SimulatedUnit) -> Generator[None]:
 
 @pytest.fixture
 def config_entry(hass: HomeAssistant) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, title=NAME, version=1)
+    entry = MockConfigEntry(domain=DOMAIN, title=NAME, version=1, minor_version=2)
     entry.add_to_hass(hass)
     return entry
 

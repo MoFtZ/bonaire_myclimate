@@ -21,3 +21,6 @@ CONNECT_TIMEOUT: Final = 30.0
 SERVICE_SEND_RAW: Final = "send_raw_command"
 ATTR_RAW_COMMAND: Final = "raw_command"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
+
+# Raised once for an entry made when zones were climate presets.
+ISSUE_UPGRADED: Final = "upgraded"
