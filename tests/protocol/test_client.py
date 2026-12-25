@@ -228,6 +228,64 @@ class TestLifecycle(ClientTestCase):
         self.assertEqual(self.states[-1], self.states[-2])
 
 
+class TestRecords(ClientTestCase):
+    async def test_records_both_directions_masked(self):
+        client = await self.start()
+        records = client.records
+        self.assertEqual(
+            [direction for _, direction, _ in records], ["in", "out", "in", "out", "in"]
+        )
+        self.assertIn("<serial>***</serial>", records[0][2])
+        self.assertIn("getzoneinfo", records[-1][2])
+        texts = " ".join(text for _, _, text in records)
+        self.assertNotIn(SERIAL, texts)
+        self.assertNotIn(HOST, texts)
+        self.assertTrue(all(isinstance(at, float) for at, _, _ in records))
+
+    async def test_records_bounded(self):
+        client = MyClimateClient(
+            targets=self.targets,
+            on_state=self.states.append,
+            create_task=self.create_task,
+            timings=FAST,
+            server_factory=functools.partial(DeviceServer, host=HOST),
+            local_port=0,
+            record_size=2,
+        )
+        self.client = client
+        await client.start()
+        self.unit.tcp_port = client.local_port
+        await asyncio.wait_for(client.wait_ready(), 2)
+        directions = [direction for _, direction, _ in client.records]
+        self.assertEqual(directions, ["out", "in"])
+
+    async def test_traffic_logged_masked(self):
+        with self.assertLogs("myclimate.client", "DEBUG") as logs:
+            await self.start()
+        traffic = [line for line in logs.output if "myclimate.client:out: " in line]
+        self.assertTrue(traffic)
+        self.assertFalse(any(SERIAL in line for line in logs.output))
+
+
+class TestConnectionTimes(ClientTestCase):
+    async def test_session_started_while_connected(self):
+        before = time.monotonic()
+        client = await self.start()
+        self.assertGreaterEqual(client.state.session_started, before)
+        self.assertIsNone(client.state.failing_since)
+        await client.stop()
+        self.assertIsNone(self.states[-1].session_started)
+
+    async def test_failing_since_while_reconnecting(self):
+        before = time.monotonic()
+        client = await self.start()
+        self.unit.tcp_port = 0  # never connects back again
+        self.unit.close_session()
+        await until(lambda: client.state.reconnect_failures >= 1)
+        self.assertIsNone(client.state.session_started)
+        self.assertGreaterEqual(client.state.failing_since, before)
+
+
 class TestCommands(ClientTestCase):
     async def test_send_updates_state(self):
         client = await self.start()

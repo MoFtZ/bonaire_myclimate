@@ -184,6 +184,28 @@ class TestDeviceServer(unittest.IsolatedAsyncioTestCase):
         finally:
             await replacement.stop()
 
+    async def test_raw_hook_sees_both_directions(self):
+        raw: list[tuple[str, bytes]] = []
+        self.server._on_raw = lambda direction, data: raw.append((direction, data))
+        reader, writer = await self.connect()
+
+        await self.write(writer, DISCOVERY)
+        await until(lambda: self.received)
+        self.server.send(b"hello")
+        await asyncio.wait_for(reader.readexactly(5), 2.0)
+
+        self.assertEqual(raw, [("in", DISCOVERY), ("out", b"hello")])
+
+    async def test_raw_hook_error_is_logged(self):
+        def broken(direction, data):
+            raise RuntimeError("boom")
+
+        self.server._on_raw = broken
+        _reader, writer = await self.connect()
+        with self.assertLogs("myclimate.server", "ERROR"):
+            await self.write(writer, DISCOVERY)
+            await until(lambda: self.received)
+
     async def test_peer_rule_rejects_unknown_host(self):
         self.server.set_device_address(OTHER_HOST)
         self.server.allow_any_peer(False)

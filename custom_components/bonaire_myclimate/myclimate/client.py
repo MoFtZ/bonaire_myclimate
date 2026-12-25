@@ -6,13 +6,16 @@ reported through one callback with an immutable snapshot.
 """
 
 import asyncio
+import collections
 import logging
-from collections.abc import Callable, Mapping
+import re
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
-from .const import PORT_LOCAL
+from .const import IP_MASK, IPV4_PATTERN, PORT_LOCAL
 from .messages import DiscoveryReply
 from .models import Installation, ZoneInfo
 from .queue import CommandQueue
@@ -23,15 +26,20 @@ from .timings import Timings
 
 _LOGGER = logging.getLogger(__name__)
 
+_SERIAL = re.compile(r"(<serial>)[^<]*(</serial>)")
+_MASK = "***"
+
 
 @dataclass(frozen=True)
 class MyClimateState:
     """What is known about the unit.
 
-    `reconnect_failures` counts failed attempts to reconnect in a row. A
-    session lost before it has lasted `Timings.stable_after` counts as a
-    failed attempt; the count resets only once a session has lasted that
-    long. `pending` holds the requested fields of the commands not
+    `reconnect_failures` counts failed attempts to reconnect in a row, and
+    `failing_since` is when the first of them started, or None. A session
+    lost before it has lasted `Timings.stable_after` counts as a failed
+    attempt; both reset only once a session has lasted that long.
+    `session_started` is when the live session began, or None. Both times
+    are `time.monotonic()`. `pending` holds the requested fields of the commands not
     yet finished (later values win), to show over `zone_info` until the
     unit confirms or refuses them.
     """
@@ -41,6 +49,8 @@ class MyClimateState:
     discovery: DiscoveryReply | None = None
     connected: bool = False
     reconnect_failures: int = 0
+    failing_since: float | None = None
+    session_started: float | None = None
     pending: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
@@ -56,9 +66,13 @@ class MyClimateClient:
         timings: Timings | None = None,
         server_factory: Callable[..., DeviceServer] = DeviceServer,
         local_port: int = PORT_LOCAL,
+        record_size: int = 500,
     ) -> None:
         self._on_state = on_state
         self._state = MyClimateState()
+        self._records: collections.deque[tuple[float, str, str]] = collections.deque(
+            maxlen=record_size
+        )
         self._ready = asyncio.Event()
         self._started = False
         self._stopped = False
@@ -70,6 +84,7 @@ class MyClimateClient:
             create_task=create_task,
             on_zone_info=self._zone_info_received,
             on_change=self._session_changed,
+            on_raw=self._raw,
             timings=timings,
             server_factory=server_factory,
             local_port=local_port,
@@ -85,6 +100,12 @@ class MyClimateClient:
     @property
     def state(self) -> MyClimateState:
         return self._state
+
+    @property
+    def records(self) -> Sequence[tuple[float, str, str]]:
+        """The last messages: (time.time(), "in" | "out", text), the serial
+        and addresses masked."""
+        return tuple(self._records)
 
     @property
     def local_port(self) -> int:
@@ -126,7 +147,10 @@ class MyClimateClient:
                 finally:
                     self._ready.clear()
                     self._publish(
-                        force=True, connected=False, pending=MappingProxyType({})
+                        force=True,
+                        connected=False,
+                        session_started=None,
+                        pending=MappingProxyType({}),
                     )
 
     async def wait_ready(self) -> MyClimateState:
@@ -165,6 +189,8 @@ class MyClimateClient:
             discovery=session.discovery,
             connected=session.connected,
             reconnect_failures=session.reconnect_failures,
+            failing_since=session.failing_since,
+            session_started=session.session_started,
         )
 
     def _pending_changed(self, pending: Mapping[str, str]) -> None:
@@ -189,6 +215,19 @@ class MyClimateClient:
             self._receiving = False
         # Published even if unchanged: every report shows the unit is there.
         self._publish(force=True)
+
+    def _raw(self, direction: str, data: bytes) -> None:
+        text = self._mask(data.decode(errors="replace"))
+        self._records.append((time.time(), direction, text))
+        _LOGGER.debug("%s: %s", direction, text)
+
+    def _mask(self, text: str) -> str:
+        text = _SERIAL.sub(rf"\g<1>{_MASK}\g<2>", text)
+        text = IPV4_PATTERN.sub(IP_MASK, text)
+        discovery = self._session.discovery
+        if discovery is not None and discovery.serial:
+            text = text.replace(discovery.serial, _MASK)
+        return text
 
     def _publish(self, *, force: bool = False, **changes: Any) -> None:
         state = replace(self._state, **changes)
