@@ -91,5 +91,6 @@ coordinator's `Thresholds`; tests scale both down.
   `ZoneInfo.with_fields` shows them over the reported zone info. During a
   type switch it shows no mode or set point the switch does not set, as
   the new type's own are unknown until the unit reports them, and keeps
-  the zones as reported, which hold for every type.
+  the zones as reported, which hold for every type, so a zone switch acts
+  on what is shown.
 - **The protocol package imports nothing from Home Assistant.**

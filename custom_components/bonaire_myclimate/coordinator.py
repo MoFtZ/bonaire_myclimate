@@ -18,7 +18,9 @@ from homeassistant.helpers.update_coordinator import (
 from .compat import COORDINATOR_TAKES_ENTRY, UPDATE_FAILED_TRANSLATES
 from .const import DOMAIN
 from .myclimate import (
+    ApplianceType,
     DiscoveryTarget,
+    Installation,
     MyClimateClient,
     MyClimateError,
     MyClimateState,
@@ -64,6 +66,17 @@ async def async_get_discovery_targets(hass: HomeAssistant) -> list[DiscoveryTarg
         source_ip = await network.async_get_source_ip(hass)
         targets.append(DiscoveryTarget(source_ip, BROADCAST_ADDRESS))
     return targets
+
+
+def zone_ids(installation: Installation | None) -> list[str]:
+    """Every zone with a switch, in the unit's order."""
+    ids: list[str] = []
+    if installation is not None:
+        for appliance in ApplianceType:
+            for zone_id in installation.zones_for(appliance):
+                if zone_id not in ids:
+                    ids.append(zone_id)
+    return ids
 
 
 @dataclass(frozen=True)

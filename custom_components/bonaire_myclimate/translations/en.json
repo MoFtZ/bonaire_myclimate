@@ -24,6 +24,11 @@
           }
         }
       }
+    },
+    "switch": {
+      "zone": {
+        "name": "{zone_name} zone"
+      }
     }
   },
   "exceptions": {

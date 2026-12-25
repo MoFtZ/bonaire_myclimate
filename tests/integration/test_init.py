@@ -116,7 +116,11 @@ async def test_fixed_ids(
         (entity.unique_id, entity.entity_id)
         for entity in er.async_entries_for_config_entry(entities, loaded_entry.entry_id)
     }
-    assert registered == {(UNIQUE_ID, ENTITY_ID)}
+    assert registered == {
+        (UNIQUE_ID, ENTITY_ID),
+        (f"{UNIQUE_ID}_zone_1", "switch.bonaire_myclimate_zone_1"),
+        (f"{UNIQUE_ID}_zone_2", "switch.bonaire_myclimate_zone_2"),
+    }
 
     devices = dr.async_entries_for_config_entry(
         dr.async_get(hass), loaded_entry.entry_id

@@ -37,11 +37,30 @@ class TestInstallation(unittest.TestCase):
         self.assertEqual(inst.zone_names, {"1": "Living Rooms", "2": "Bedrooms"})
         self.assertTrue(inst.has(ApplianceType.HEAT))
         self.assertFalse(inst.has(ApplianceType.EVAP))
+        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ("1", "2"))
+        self.assertEqual(inst.zones_for(ApplianceType.EVAP), ())
+
+    def test_zone_name_falls_back_to_id(self):
+        inst = installation("installation.xml")
+        self.assertEqual(inst.zone_name("1"), "Living Rooms")
+        self.assertEqual(inst.zone_name("9"), "9")
 
     def test_common_only(self):
         inst = installation("installation_common.xml")
         self.assertEqual(inst.zones[ApplianceType.HEAT], ("Common",))
+        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ())
+        self.assertTrue(inst.has(ApplianceType.HEAT))
         self.assertEqual(inst.zone_names, {"Common": "Common"})
+
+    def test_common_is_a_zone_like_any_other(self):
+        root = messages.decode(
+            b"<myclimate><response>installation</response>"
+            b"<appliance><type>heat</type><zoneList>Common,1</zoneList></appliance>"
+            b"</myclimate>"
+        )
+        inst = Installation.from_xml(root)
+        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ("Common", "1"))
+        self.assertEqual(inst.zone_name("Common"), "Common")
 
     def test_evap_only(self):
         inst = installation("installation_evap.xml")

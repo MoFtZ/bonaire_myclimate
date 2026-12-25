@@ -68,6 +68,14 @@ class Installation:
     def has(self, appliance: ApplianceType) -> bool:
         return bool(self.zones.get(appliance))
 
+    def zones_for(self, appliance: ApplianceType) -> tuple[str, ...]:
+        """The zones the user can switch: none when there is only one."""
+        zones = self.zones.get(appliance, ())
+        return zones if len(zones) > 1 else ()
+
+    def zone_name(self, zone_id: str) -> str:
+        return self.zone_names.get(zone_id) or zone_id
+
 
 @dataclass(frozen=True)
 class ZoneInfo:

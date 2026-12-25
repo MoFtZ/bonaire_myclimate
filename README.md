@@ -14,6 +14,7 @@ protocol as far as it is known is in [docs/protocol.md](docs/protocol.md).
 
 - One climate entity for the whole system: on/off, heat, cool and fan only,
   the target temperature, heat modes as presets, and fan speed.
+- One switch per zone, named after the zones on the unit.
 - Only the modes your unit has, detected from its installation.
 - Changes made at the wall controller show up within seconds.
 
@@ -45,6 +46,11 @@ MyClimate" and submit. Home Assistant then looks for the unit and waits up to
 
 - `climate.bonaire_myclimate`: the whole system, with the modes, presets and
   fan speeds your unit has.
+- `switch.bonaire_myclimate_zone_<n>`: one per zone, named after the zone
+  on the unit. A zone renamed on the unit shows after a reload. An
+  appliance with a single zone has no switch. A switch is unavailable
+  while the appliance in use does not serve its zone, or once the zone is
+  gone from the unit; delete it then if you no longer need it.
 
 The entity IDs are fixed and do not depend on the unit's serial, so a
 replaced Wi-Fi module just works.
