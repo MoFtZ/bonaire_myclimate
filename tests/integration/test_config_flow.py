@@ -2,14 +2,17 @@
 
 from collections.abc import Generator
 from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
+from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.bonaire_myclimate.config_flow import async_find_unit
 from custom_components.bonaire_myclimate.const import DOMAIN, NAME
 from custom_components.bonaire_myclimate.myclimate import MyClimateClient
 from tests.integration.common import sim_client_factory
@@ -19,7 +22,7 @@ try:
     from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 except ImportError:
     # Before, DhcpServiceInfo needs the dhcp integration's requirements
-    # (see compat.py), and the flow reads no field.
+    # (see compat.py), and the flow reads only its ip.
     # compat(2025.2): import DhcpServiceInfo directly
     DhcpServiceInfo = SimpleNamespace
 
@@ -28,6 +31,14 @@ DHCP = DhcpServiceInfo(
     hostname="gs_000001",
     macaddress="20f85e000001",
 )
+
+
+def suggested(result: Any, field: str) -> str | None:
+    """The value a form suggests for `field`."""
+    for key in result["data_schema"].schema:
+        if key == field:
+            return (key.description or {}).get("suggested_value")
+    raise AssertionError(f"no field {field!r}")
 
 
 @pytest.fixture
@@ -66,7 +77,7 @@ async def test_user_flow_creates_entry(
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == NAME
-    # No address is stored: the unit is found by discovery each time.
+    # Left empty: no address is stored, the unit is found automatically.
     assert result["data"] == {}
     assert unit.connections == 1
 
@@ -116,6 +127,96 @@ async def test_user_flow_cannot_connect(
     assert unit.connections == 0
 
 
+async def test_user_flow_cannot_connect_keeps_the_address(
+    hass: HomeAssistant,
+    unit: SimulatedUnit,
+    no_setup: None,
+) -> None:
+    with (
+        patch(
+            "custom_components.bonaire_myclimate.config_flow.MyClimateClient",
+            sim_client_factory(unit, connect=False),
+        ),
+        patch("custom_components.bonaire_myclimate.config_flow.CONNECT_TIMEOUT", 0.2),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_HOST: "192.0.2.50"}
+        )
+
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert suggested(result, CONF_HOST) == "192.0.2.50"
+
+
+async def test_user_flow_with_host(
+    hass: HomeAssistant,
+    flow_client: None,
+    no_setup: None,
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    assert suggested(result, CONF_HOST) is None
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: " 192.0.2.50 "}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_HOST: "192.0.2.50"}
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["unit.local", "fe80::1", "192.0.2", "0.0.0.0", "224.0.0.1", "127.0.0.1"],
+)
+async def test_user_flow_invalid_host(
+    hass: HomeAssistant,
+    unit: SimulatedUnit,
+    flow_client: None,
+    no_setup: None,
+    host: str,
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: host}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_HOST: "invalid_host"}
+    assert unit.connections == 0
+
+
+async def test_connection_test_uses_the_given_address(hass: HomeAssistant) -> None:
+    """The flow tests the mode the user chose: only the unit's address."""
+    clients: list[dict[str, Any]] = []
+
+    def fake_client(**options: Any) -> AsyncMock:
+        # No sockets: the client only records how it would find the unit.
+        clients.append(options)
+        return AsyncMock()
+
+    with (
+        patch(
+            "custom_components.bonaire_myclimate.config_flow.MyClimateClient",
+            fake_client,
+        ),
+        patch(
+            "custom_components.bonaire_myclimate.config_flow.async_get_discovery_targets",
+            AsyncMock(return_value=[]),
+        ) as lookup,
+    ):
+        assert await async_find_unit(hass, "192.0.2.50")
+        await clients[0]["targets"]()
+
+    lookup.assert_awaited_once_with(hass, "192.0.2.50")
+
+
 async def test_dhcp_discovery_confirm_creates_entry(
     hass: HomeAssistant,
     flow_client: None,
@@ -127,10 +228,30 @@ async def test_dhcp_discovery_confirm_creates_entry(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "dhcp_confirm"
 
+    # Pre-filled with the address the unit got: kept, or cleared for automatic.
+    assert suggested(result, CONF_HOST) == "192.0.2.34"
+
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"] == {}
+
+
+async def test_dhcp_discovery_keeps_the_discovered_address(
+    hass: HomeAssistant,
+    flow_client: None,
+    no_setup: None,
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_DHCP}, data=DHCP
+    )
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "192.0.2.34"}
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_HOST: "192.0.2.34"}
 
 
 async def test_second_dhcp_discovery_aborts(hass: HomeAssistant) -> None:

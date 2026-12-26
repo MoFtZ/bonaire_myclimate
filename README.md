@@ -41,7 +41,18 @@ cooling is supported from user reports but has not been tried on hardware.
 
 Home Assistant usually discovers the unit when its Wi-Fi module joins the
 network and offers it under **Settings > Devices & services**. Otherwise:
-**Add integration**, search for "Bonaire MyClimate" and submit.
+**Add integration** and search for "Bonaire MyClimate".
+
+The form asks for one thing:
+
+- **IP address**: leave it empty to find the unit automatically, by a
+  broadcast on Home Assistant's networks. Give the unit's address if
+  automatic finding fails, which happens when the unit's Wi-Fi misses
+  broadcasts or the unit is on another subnet or VLAN. Then Home Assistant
+  looks only at that address, so give the unit a fixed address in your
+  router. If Home Assistant discovered the unit on your network, the field
+  is already filled in with the unit's current address: keep it, or clear
+  it to find the unit automatically.
 
 Home Assistant then looks for the unit and waits up to 30 seconds for it.
 If no unit answers, the form says so; check the points under
@@ -193,10 +204,12 @@ connection, other apps can connect again.
 ### Setup finds no unit
 
 The unit connects back to Home Assistant, so Home Assistant must be able to
-**send UDP broadcasts to port 10001** (to find the unit) and **receive TCP
-connections on port 10003** (the unit's connection). Firewalls and VLANs
-between the two must allow this, and in Docker Home Assistant needs host
-networking. Also check that no other app is connected to the unit.
+**send UDP to port 10001** (to find the unit: a broadcast, or the unit's
+address if you gave one) and **receive TCP connections on port 10003** (the
+unit's connection). Firewalls and VLANs between the two must allow this,
+and in Docker Home Assistant needs host networking. Broadcasts do not cross
+subnets: if the unit is on another one, give its IP address. Also check
+that no other app is connected to the unit.
 
 ### "Bonaire MyClimate cannot reach the unit"
 

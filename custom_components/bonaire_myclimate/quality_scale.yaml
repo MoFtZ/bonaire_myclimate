@@ -39,9 +39,7 @@ rules:
   docs-configuration-parameters:
     status: exempt
     comment: The integration has no options.
-  docs-installation-parameters:
-    status: exempt
-    comment: Setup asks for nothing; the unit is found on the network.
+  docs-installation-parameters: done
   entity-unavailable: done
   integration-owner: done
   log-when-unavailable: done
