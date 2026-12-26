@@ -39,9 +39,7 @@ rules:
   docs-configuration-parameters:
     status: exempt
     comment: The integration has no options.
-  docs-installation-parameters:
-    status: exempt
-    comment: Setup asks for nothing; the unit is found on the network.
+  docs-installation-parameters: done
   entity-unavailable: done
   integration-owner: done
   log-when-unavailable: done
@@ -57,7 +55,9 @@ rules:
   discovery: done
   discovery-update-info:
     status: exempt
-    comment: No address is stored; the unit connects back to Home Assistant.
+    comment: >-
+      One entry: discovery flows abort once it exists, so the address is
+      changed with Reconfigure.
   docs-data-update: done
   docs-examples: done
   docs-known-limitations: done
@@ -77,8 +77,10 @@ rules:
   exception-translations: done
   icon-translations: done
   reconfiguration-flow:
-    status: exempt
-    comment: Nothing to reconfigure; the network is chosen in Home Assistant's settings.
+    status: done
+    comment: >-
+      From Home Assistant 2024.6; before, a single-entry integration's
+      reconfigure aborts, and the README says to add the entry again.
   repair-issues: done
   stale-devices:
     status: exempt

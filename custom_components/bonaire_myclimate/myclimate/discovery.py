@@ -1,4 +1,4 @@
-"""UDP discovery broadcast."""
+"""UDP discovery: a subnet broadcast, or a request sent to the unit itself."""
 
 import asyncio
 import socket
@@ -13,12 +13,13 @@ class DiscoveryTarget:
     """Where to send one discovery request from.
 
     `local_ip` is the address of the interface to use, announced to the unit
-    as the address to connect back to; `broadcast` is that subnet's broadcast
-    address. Tests point `port` at a simulated unit.
+    as the address to connect back to; `address` is where the request goes:
+    that subnet's broadcast address, or the unit's own address. Tests point
+    `port` at a simulated unit.
     """
 
     local_ip: str
-    broadcast: str
+    address: str
     port: int = PORT_DISCOVERY
 
 
@@ -26,7 +27,7 @@ async def send_discovery(target: DiscoveryTarget) -> None:
     """Send one discovery request from a fresh socket; raises OSError.
 
     The socket is closed after each request, so none is held between
-    broadcasts (issue #47).
+    requests (issue #47).
     """
     loop = asyncio.get_running_loop()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -36,5 +37,5 @@ async def send_discovery(target: DiscoveryTarget) -> None:
         await loop.sock_sendto(
             sock,
             messages.build_discovery(target.local_ip),
-            (target.broadcast, target.port),
+            (target.address, target.port),
         )

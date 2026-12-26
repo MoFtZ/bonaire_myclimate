@@ -1,4 +1,4 @@
-"""Tests for the UDP discovery broadcast."""
+"""Tests for UDP discovery."""
 
 import asyncio
 import unittest
