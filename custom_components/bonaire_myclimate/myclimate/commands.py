@@ -2,7 +2,7 @@
 confirm them against what the unit reports."""
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from .const import FAN_SPEEDS
 from .errors import CommandNotAppliedError, InvalidCommandError, InvalidCommandReason
@@ -179,24 +179,27 @@ def join_zones(zone_ids: set[str]) -> str:
     return ",".join(sorted(zone_ids))
 
 
-def _check_zone_change(zone: ZoneInfo, zone_id: str) -> None:
-    if not zone_id or "," in zone_id:
+def _check_zone_change(zone: ZoneInfo, zone_ids: Iterable[str]) -> set[str]:
+    """The zone ids as a set, refused if empty or invalid, or while off."""
+    wanted = set(zone_ids)
+    if not wanted or any(not zone_id or "," in zone_id for zone_id in wanted):
         raise InvalidCommandError(
-            InvalidCommandReason.UNSUPPORTED, f"Invalid zone id {zone_id!r}"
+            InvalidCommandReason.UNSUPPORTED, f"Invalid zone ids {sorted(wanted)!r}"
         )
     if not zone.is_on:
         raise InvalidCommandError(
             InvalidCommandReason.SYSTEM_OFF, "Zones cannot change while off"
         )
+    return wanted
 
 
 def zone_on(zone: ZoneInfo, zone_id: str) -> dict[str, str]:
-    _check_zone_change(zone, zone_id)
+    _check_zone_change(zone, [zone_id])
     return {"zoneList": join_zones({*zone.zone_list, zone_id})}
 
 
 def zone_off(zone: ZoneInfo, zone_id: str) -> dict[str, str]:
-    _check_zone_change(zone, zone_id)
+    _check_zone_change(zone, [zone_id])
     remaining = set(zone.zone_list) - {zone_id}
     if not remaining:
         raise InvalidCommandError(

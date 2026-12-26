@@ -17,7 +17,7 @@ from homeassistant.util import slugify
 from .compat import AddConfigEntryEntitiesCallback
 from .coordinator import BonaireConfigEntry, BonaireCoordinator, zone_ids
 from .entity import BonaireEntity
-from .myclimate import ApplianceType, Installation, commands
+from .myclimate import Installation, commands
 
 PARALLEL_UPDATES = 0
 
@@ -83,14 +83,9 @@ class BonaireZoneSwitch(BonaireEntity, SwitchEntity):
         if not super().available:
             return False
         installation = self.coordinator.data.state.installation
-        zone = self.coordinator.data.zone
-        if (
-            installation is None
-            or zone is None
-            or not isinstance(zone.type, ApplianceType)
-        ):
+        if installation is None:
             return False
-        return self._zone_id in installation.zones_for(zone.type)
+        return self._zone_id in installation.offered_zones(self.coordinator.data.zone)
 
     @property
     def is_on(self) -> bool | None:
