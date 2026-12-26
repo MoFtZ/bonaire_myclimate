@@ -74,9 +74,14 @@ class Installation:
         return bool(self.zones.get(appliance))
 
     def zones_for(self, appliance: ApplianceType) -> tuple[str, ...]:
-        """The zones the user can switch: none when there is only one."""
-        zones = self.zones.get(appliance, ())
-        return zones if len(zones) > 1 else ()
+        """The zones the user can switch: never Common itself.
+
+        None when there is only one zone, unless Common is beside it: Common
+        is always on, so that zone can still be turned off.
+        """
+        listed = self.zones.get(appliance, ())
+        zones = tuple(z for z in listed if z != COMMON_ZONE)
+        return zones if len(zones) > 1 or COMMON_ZONE in listed else ()
 
     def offered_zones(self, zone: "ZoneInfo | None") -> tuple[str, ...]:
         """The zones the user can switch now, for the type the unit is in."""

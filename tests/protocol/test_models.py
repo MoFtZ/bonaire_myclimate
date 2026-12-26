@@ -62,15 +62,25 @@ class TestInstallation(unittest.TestCase):
         self.assertTrue(inst.has(ApplianceType.HEAT))
         self.assertEqual(inst.zone_names, {"Common": "Common"})
 
-    def test_common_is_a_zone_like_any_other(self):
-        root = messages.decode(
-            b"<myclimate><response>installation</response>"
-            b"<appliance><type>heat</type><zoneList>Common,1</zoneList></appliance>"
-            b"</myclimate>"
-        )
-        inst = Installation.from_xml(root)
-        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ("Common", "1"))
+    def test_common_is_not_switchable(self):
+        # Common is the system as a whole, not a zone, also beside
+        # numbered zones.
+        def heat_zones(zone_list: str) -> Installation:
+            return Installation.from_xml(
+                messages.decode(
+                    b"<myclimate><response>installation</response>"
+                    b"<appliance><type>heat</type><zoneList>"
+                    + zone_list.encode()
+                    + b"</zoneList></appliance></myclimate>"
+                )
+            )
+
+        inst = heat_zones("Common,1,2")
+        self.assertEqual(inst.zones[ApplianceType.HEAT], ("Common", "1", "2"))
+        self.assertEqual(inst.zones_for(ApplianceType.HEAT), ("1", "2"))
         self.assertEqual(inst.zone_name("Common"), "Common")
+        # Beside Common, even one zone can be switched: Common stays on.
+        self.assertEqual(heat_zones("Common,1").zones_for(ApplianceType.HEAT), ("1",))
 
     def test_evap_only(self):
         inst = installation("installation_evap.xml")

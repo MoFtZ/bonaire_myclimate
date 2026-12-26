@@ -47,11 +47,20 @@ SEND_RAW_SCHEMA = vol.Schema(
     }
 )
 
+
+def _not_none(value: Any) -> Any:
+    """No value is not no zones: only an empty list turns them all off.
+
+    A template that renders to none must not close every zone.
+    """
+    if value is None:
+        raise vol.Invalid("zones needs a value; give [] for no zones")
+    return value
+
+
 SET_ZONES_SCHEMA = vol.Schema(
     {
-        vol.Required(ATTR_ZONES): vol.All(
-            cv.ensure_list, [cv.string], vol.Length(min=1)
-        ),
+        vol.Required(ATTR_ZONES): vol.All(_not_none, cv.ensure_list, [cv.string]),
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
 )

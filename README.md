@@ -53,9 +53,11 @@ If no unit answers, the form says so; check the points under
   fan speeds your unit has.
 - `switch.bonaire_myclimate_zone_<n>`: one per zone, named after the zone
   on the unit. A zone renamed on the unit shows after a reload. An
-  appliance with a single zone has no switch. A switch is unavailable
-  while the appliance in use does not serve its zone, or once the zone is
-  gone from the unit; delete it then if you no longer need it.
+  appliance with a single zone has no switch, unless `Common` is listed
+  beside it. `Common` is the whole system rather than a zone: it is always
+  on and has no switch, so the other zones can all be off. A switch is
+  unavailable while the appliance in use does not serve its zone, or once
+  the zone is gone from the unit; delete it then if you no longer need it.
 - `binary_sensor.bonaire_myclimate_connectivity`: on while Home Assistant
   can reach the unit (diagnostic). It stays available when everything
   else is not, so it is the one to use in an alert.
@@ -78,6 +80,9 @@ action: bonaire_myclimate.set_zones
 data:
   zones: ["2"]
 ```
+
+`Common` is not given: it is always on, so `zones: []` turns every other
+zone off. On a system without `Common`, at least one zone must stay on.
 
 ### `bonaire_myclimate.send_raw_command`
 

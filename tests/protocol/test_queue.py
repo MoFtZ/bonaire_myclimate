@@ -571,10 +571,26 @@ class TestZoneBridge(MemoryTestCase):
         self.assertFalse(self.unit.fan_off_bug_triggered)
 
     async def test_zones_that_are_not_numbers_are_bridged(self):
-        self.unit.state["zoneList"] = "Common"
+        self.unit.state["zoneList"] = "A"
         queue = self.start()
         await queue.post({"zoneList": "1"})
-        self.assertEqual(self.unit.posts, [{"zoneList": "1,Common"}, {"zoneList": "1"}])
+        self.assertEqual(self.unit.posts, [{"zoneList": "1,A"}, {"zoneList": "1"}])
+
+    async def test_swap_beside_common_goes_through_union(self):
+        # Common stays on in both, so only the numbered zones swap entirely.
+        self.unit.state["zoneList"] = "Common,1"
+        queue = self.start()
+        await queue.post({"zoneList": "2,Common"})
+        self.assertEqual(
+            self.unit.posts, [{"zoneList": "1,2,Common"}, {"zoneList": "2,Common"}]
+        )
+        self.assertFalse(self.unit.fan_off_bug_triggered)
+
+    async def test_swap_down_beside_common_sent_directly(self):
+        self.unit.state["zoneList"] = "Common,2"
+        queue = self.start()
+        await queue.post({"zoneList": "1,Common"})
+        self.assertEqual(self.unit.posts, [{"zoneList": "1,Common"}])
 
     async def test_bridged_with_a_type_switch(self):
         queue = self.start()
