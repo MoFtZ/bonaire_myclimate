@@ -10,6 +10,11 @@ from enum import StrEnum
 # by all types, so it is not one of them.
 PER_TYPE_FIELDS = ("mode", "setPoint")
 
+# The system as a whole, not a zone the user switches; its roomTemp is the
+# room's. The unit lists it alone where there are no zones, and may list it
+# beside numbered zones.
+COMMON_ZONE = "Common"
+
 
 class ApplianceType(StrEnum):
     """The kinds of appliance a unit can drive."""
@@ -102,7 +107,7 @@ class ZoneInfo:
         raw = {item.tag: item.text for item in root if item.text is not None}
 
         # The unit repeats roomTemp once per zone, even with a single sensor.
-        # The last reading is the one shown.
+        # Common's reading is the one shown; without one, the last reading.
         room_temps: dict[str, int] = {}
         room_temp: int | None = None
         for index, element in enumerate(root.findall("roomTemp"), start=1):
@@ -110,6 +115,7 @@ class ZoneInfo:
             if value is not None:
                 room_temps[element.get("id") or str(index)] = value
                 room_temp = value
+        room_temp = room_temps.get(COMMON_ZONE, room_temp)
         return cls._parse(raw, room_temps, room_temp)
 
     @classmethod

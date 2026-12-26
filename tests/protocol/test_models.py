@@ -145,6 +145,25 @@ class TestZoneInfo(unittest.TestCase):
         self.assertEqual(info.room_temp, 20)
         self.assertEqual(info.room_temps, {"1": 21, "2": 20})
 
+    def test_room_temp_prefers_common(self):
+        # Common's reading is the room's.
+        root = messages.decode(
+            b"<myclimate><response>getzoneinfo</response>"
+            b'<roomTemp id="Common">19</roomTemp><roomTemp id="1">20</roomTemp>'
+            b'<roomTemp id="2">20</roomTemp></myclimate>'
+        )
+        info = ZoneInfo.from_xml(root)
+        self.assertEqual(info.room_temp, 19)
+        self.assertEqual(info.room_temps, {"Common": 19, "1": 20, "2": 20})
+
+        # Wherever it comes.
+        root = messages.decode(
+            b"<myclimate><response>getzoneinfo</response>"
+            b'<roomTemp id="1">20</roomTemp><roomTemp id="Common">19</roomTemp>'
+            b'<roomTemp id="2">21</roomTemp></myclimate>'
+        )
+        self.assertEqual(ZoneInfo.from_xml(root).room_temp, 19)
+
     def test_room_temps_without_id(self):
         root = messages.decode(
             b"<myclimate><response>getzoneinfo</response>"

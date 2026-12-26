@@ -118,7 +118,7 @@ messages carry no request id.
 | `mode` | see below |
 | `setPoint` | °C, or an evap level; absent in modes without one |
 | `fanSpeed` | `1`–`8`; absent in modes without one |
-| `roomTemp` | °C, once per zone, all equal with one wall controller; also `Common` where the system has it |
+| `roomTemp` | °C, once per zone, all equal with one wall controller; also `Common` where the system has it, which is the room's reading |
 
 | Type | Mode | `setPoint` | `fanSpeed` |
 | --- | --- | --- | --- |
