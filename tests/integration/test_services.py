@@ -245,9 +245,31 @@ async def test_set_zones_zone_not_offered(
 async def test_set_zones_needs_a_zone(
     hass: HomeAssistant,
     loaded_entry: MockConfigEntry,
+    unit: SimulatedUnit,
 ) -> None:
-    with pytest.raises(vol.Invalid):
+    """No zones is the last zone off, unless Common stays on."""
+    unit.posts.clear()
+
+    with pytest.raises(ServiceValidationError) as raised:
         await set_zones(hass, [])
+
+    assert raised.value.translation_domain == DOMAIN
+    assert raised.value.translation_key == "last_zone"
+    assert unit.posts == []
+
+
+async def test_set_zones_none_is_not_no_zones(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+    unit: SimulatedUnit,
+) -> None:
+    """A template that renders to none must not turn every zone off."""
+    unit.posts.clear()
+
+    with pytest.raises(vol.Invalid):
+        await set_zones(hass, None)
+
+    assert unit.posts == []
 
 
 async def test_set_zones_not_loaded(hass: HomeAssistant) -> None:

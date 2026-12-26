@@ -208,6 +208,43 @@ async def test_common_only_no_switches(
     assert hass.states.async_entity_ids(SWITCH_DOMAIN) == []
 
 
+async def test_no_switch_for_common_beside_zones(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    use_sim: None,
+    unit: SimulatedUnit,
+) -> None:
+    """Common is the system as a whole, not a zone."""
+    unit.installation = installation_xml(
+        {"Common": "Common", "1": "Zone One", "2": "Zone Two"}
+    )
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert sorted(hass.states.async_entity_ids(SWITCH_DOMAIN)) == [
+        "switch.bonaire_myclimate_zone_1",
+        "switch.bonaire_myclimate_zone_2",
+    ]
+
+
+async def test_switch_for_one_zone_beside_common(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    use_sim: None,
+    unit: SimulatedUnit,
+) -> None:
+    """With Common on, the one numbered zone can still be switched."""
+    unit.installation = installation_xml({"Common": "Common", "1": "Zone One"})
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert hass.states.async_entity_ids(SWITCH_DOMAIN) == [
+        "switch.bonaire_myclimate_zone_1"
+    ]
+
+
 async def test_switch_of_a_gone_zone_is_kept(
     hass: HomeAssistant,
     config_entry: MockConfigEntry,

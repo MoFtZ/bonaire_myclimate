@@ -18,7 +18,7 @@ from types import MappingProxyType
 from . import commands, messages
 from .channel import Channel, ConnectionLost
 from .errors import CommandError, CommandFailure, CommandNotAppliedError
-from .models import PER_TYPE_FIELDS, ZoneInfo
+from .models import COMMON_ZONE, PER_TYPE_FIELDS, ZoneInfo
 from .tasks import TaskFactory
 from .timings import Timings
 
@@ -398,7 +398,15 @@ class CommandQueue:
         if current is not None and target is not None:
             wanted = {zone for zone in target.split(",") if zone}
             now = set(current.zone_list)
-            if wanted and now and wanted.isdisjoint(now) and _cuts_out(now, wanted):
+            # Common is always on, in both, so it is no reason to skip the
+            # bridge: the zones that swap are the others.
+            entering, leaving = wanted - {COMMON_ZONE}, now - {COMMON_ZONE}
+            if (
+                entering
+                and leaving
+                and entering.isdisjoint(leaving)
+                and _cuts_out(leaving, entering)
+            ):
                 union = commands.join_zones(wanted | now)
                 item.intermediate["zoneList"] = union
                 return {**remaining, "zoneList": union}

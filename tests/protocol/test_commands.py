@@ -393,18 +393,20 @@ class TestCommands(unittest.TestCase):
         info = zone(ApplianceType.HEAT, "thermo", zone_list=("2",))
         self.assertEqual(commands.zone_on(info, "1"), {"zoneList": "1,2"})
 
-    def test_common_is_a_zone_like_any_other(self):
-        info = zone(ApplianceType.HEAT, "thermo", zone_list=("Common", "1"))
-        self.assertEqual(commands.zone_off(info, "Common"), {"zoneList": "1"})
-        self.assertEqual(commands.zone_off(info, "1"), {"zoneList": "Common"})
-        only = zone(ApplianceType.HEAT, "thermo", zone_list=("1",))
-        self.assertEqual(commands.zone_on(only, "Common"), {"zoneList": "1,Common"})
-
     def test_zone_off_last_zone_refused(self):
         info = zone(ApplianceType.HEAT, "thermo", zone_list=("2",))
         with self.assertRaises(InvalidCommandError) as ctx:
             commands.zone_off(info, "2")
         self.assertEqual(ctx.exception.reason, InvalidCommandReason.LAST_ZONE)
+
+    def test_zone_off_may_leave_only_common(self):
+        # Common is still on, so the last numbered zone is not the last zone.
+        info = zone(ApplianceType.HEAT, "thermo", zone_list=("Common", "2"))
+        self.assertEqual(commands.zone_off(info, "2"), {"zoneList": "Common"})
+
+    def test_zone_off_keeps_common(self):
+        info = zone(ApplianceType.HEAT, "thermo", zone_list=("Common", "1", "2"))
+        self.assertEqual(commands.zone_off(info, "1"), {"zoneList": "2,Common"})
 
     def test_zone_change_while_off_refused(self):
         info = zone(ApplianceType.HEAT, "thermo", system="off", zone_list=("1",))
@@ -463,13 +465,37 @@ class TestSetZones(unittest.TestCase):
         self.assertRefused(unavailable, evap, ["Common"])
         self.assertRefused(unavailable, zone("hybrid", "thermo"), ["1"])
 
+    def test_keeps_common_as_reported(self):
+        # Common has no switch, but stays in the list as the unit reports
+        # it: only the switchable zones change.
+        mixed = Installation({ApplianceType.HEAT: ("Common", "1", "2")}, {})
+        info = zone(ApplianceType.HEAT, "thermo", zone_list=("Common", "1"))
+        self.assertEqual(
+            commands.set_zones(mixed, info, ["2"]), {"zoneList": "2,Common"}
+        )
+        without = zone(ApplianceType.HEAT, "thermo", zone_list=("1",))
+        self.assertEqual(commands.set_zones(mixed, without, ["2"]), {"zoneList": "2"})
+        with self.assertRaises(InvalidCommandError) as ctx:
+            commands.set_zones(mixed, info, ["Common"])
+        self.assertEqual(ctx.exception.reason, InvalidCommandReason.ZONE_UNAVAILABLE)
+
     def test_refused_while_off(self):
         info = zone(ApplianceType.HEAT, "thermo", system="off")
         self.assertRefused(InvalidCommandReason.SYSTEM_OFF, info, ["1"])
+        self.assertRefused(InvalidCommandReason.SYSTEM_OFF, info, [])
+
+    def test_no_zones_leaves_only_common(self):
+        mixed = Installation({ApplianceType.HEAT: ("Common", "1", "2")}, {})
+        info = zone(ApplianceType.HEAT, "thermo", zone_list=("Common", "1"))
+        self.assertEqual(commands.set_zones(mixed, info, []), {"zoneList": "Common"})
+
+    def test_no_zones_without_common_refused(self):
+        info = zone(ApplianceType.HEAT, "thermo", zone_list=("1",))
+        self.assertRefused(InvalidCommandReason.LAST_ZONE, info, [])
 
     def test_zone_ids_validated(self):
         info = zone(ApplianceType.HEAT, "thermo")
-        for bad in ([], [""], ["1,2"]):
+        for bad in ([""], ["1,2"]):
             with self.subTest(zone_ids=bad):
                 self.assertRefused(InvalidCommandReason.UNSUPPORTED, info, bad)
 
