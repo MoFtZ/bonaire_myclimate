@@ -76,6 +76,9 @@
     "unsupported": {
       "message": "This MyClimate system does not support that."
     },
+    "zone_unavailable": {
+      "message": "That zone is not available in the current mode."
+    },
     "timeout": {
       "message": "The MyClimate unit did not confirm the command in time."
     },

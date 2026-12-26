@@ -208,6 +208,20 @@ def zone_off(zone: ZoneInfo, zone_id: str) -> dict[str, str]:
     return {"zoneList": join_zones(remaining)}
 
 
+def set_zones(
+    installation: Installation, zone: ZoneInfo, zone_ids: Iterable[str]
+) -> dict[str, str]:
+    """Exactly these zones on, the others off, as one change."""
+    wanted = _check_zone_change(zone, zone_ids)
+    offered = installation.offered_zones(zone)
+    if not wanted <= set(offered):
+        raise InvalidCommandError(
+            InvalidCommandReason.ZONE_UNAVAILABLE,
+            f"Zones {sorted(wanted - set(offered))!r} are not offered for {zone.type}",
+        )
+    return {"zoneList": join_zones(wanted)}
+
+
 def same_field(name: str, reported: str | None, wanted: str | None) -> bool:
     """Whether two values of a field match; zone lists in any order."""
     if name == "zoneList" and reported is not None and wanted is not None:
