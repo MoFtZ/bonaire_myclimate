@@ -6,8 +6,13 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.config_entries import SOURCE_DHCP, SOURCE_USER
-from homeassistant.const import CONF_HOST
+from homeassistant.config_entries import (
+    SOURCE_DHCP,
+    SOURCE_RECONFIGURE,
+    SOURCE_USER,
+    ConfigEntryState,
+)
+from homeassistant.const import CONF_HOST, MAJOR_VERSION, MINOR_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -297,3 +302,84 @@ async def test_entry_added_during_flow_aborts(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "single_instance_allowed"
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+
+# Before 2024.6, Home Assistant aborts a single-entry integration's
+# reconfigure before the flow runs.
+# compat(2024.6): drop the skip
+needs_reconfigure = pytest.mark.skipif(
+    (MAJOR_VERSION, MINOR_VERSION) < (2024, 6),
+    reason="reconfigure of a single-entry integration needs Home Assistant 2024.6",
+)
+
+
+async def start_reconfigure(hass: HomeAssistant, entry: MockConfigEntry) -> Any:
+    return await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+
+
+@needs_reconfigure
+async def test_reconfigure_sets_host(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+) -> None:
+    result = await start_reconfigure(hass, loaded_entry)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reconfigure"
+    assert suggested(result, CONF_HOST) is None
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "192.0.2.50"}
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert loaded_entry.data == {CONF_HOST: "192.0.2.50"}
+    # Reloaded: the setup that follows is the connection test.
+    assert loaded_entry.state is ConfigEntryState.LOADED
+
+
+@needs_reconfigure
+async def test_reconfigure_clears_host(
+    hass: HomeAssistant,
+    unit: SimulatedUnit,
+    use_sim: None,
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=NAME,
+        version=1,
+        minor_version=2,
+        data={CONF_HOST: "192.0.2.50"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await start_reconfigure(hass, entry)
+    assert suggested(result, CONF_HOST) == "192.0.2.50"
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {}
+
+
+@needs_reconfigure
+async def test_reconfigure_invalid_host(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+) -> None:
+    result = await start_reconfigure(hass, loaded_entry)
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "unit.local"}
+    )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_HOST: "invalid_host"}
+    assert loaded_entry.data == {}

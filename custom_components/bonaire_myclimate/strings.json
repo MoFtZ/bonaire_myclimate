@@ -18,6 +18,15 @@
         "data_description": {
           "host": "The unit's IP address. Leave empty to find the unit automatically."
         }
+      },
+      "reconfigure": {
+        "description": "Change how Home Assistant finds the unit. Leave the IP address empty to find it automatically. Home Assistant reconnects when you submit.",
+        "data": {
+          "host": "IP address"
+        },
+        "data_description": {
+          "host": "The unit's IP address. Leave empty to find the unit automatically."
+        }
       }
     },
     "error": {
@@ -26,7 +35,8 @@
     },
     "abort": {
       "already_in_progress": "Bonaire MyClimate is already being set up.",
-      "single_instance_allowed": "Bonaire MyClimate is already configured. Only one system is supported."
+      "single_instance_allowed": "Bonaire MyClimate is already configured. Only one system is supported.",
+      "reconfigure_successful": "The way Home Assistant finds the unit was changed."
     }
   },
   "entity": {
@@ -54,7 +64,7 @@
   "issues": {
     "power_cycle_module": {
       "title": "Bonaire MyClimate cannot reach the unit",
-      "description": "The unit has not answered for about five minutes. It allows one local connection at a time: first close any other app connected to it. If that does not help, power-cycle the Wi-Fi module (switch the unit off at the wall for a few seconds). This notice clears once the connection has held for about 30 seconds."
+      "description": "The unit has not answered for about five minutes. It allows one local connection at a time: first close any other app connected to it. If that does not help, power-cycle the Wi-Fi module (switch the unit off at the wall for a few seconds). If you gave the unit's IP address, check it has not changed, and change it with Reconfigure on the integration if it has (or delete the integration and add it again). This notice clears once the connection has held for about 30 seconds."
     },
     "upgraded": {
       "title": "Bonaire MyClimate changed zones and heat modes",

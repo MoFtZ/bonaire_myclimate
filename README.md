@@ -58,6 +58,11 @@ Home Assistant then looks for the unit and waits up to 30 seconds for it.
 If no unit answers, the form says so; check the points under
 [Setup finds no unit](#setup-finds-no-unit) and submit again.
 
+To change the address later, or go back to automatic, select
+**Reconfigure** on the integration. Home Assistant reconnects with the new
+setting. Reconfigure needs Home Assistant 2024.6 or later; on an older
+release, delete the integration and add it again.
+
 ## Entities
 
 - `climate.bonaire_myclimate`: the whole system, with the modes, presets and
@@ -216,8 +221,9 @@ that no other app is connected to the unit.
 This notice appears under **Settings > Repairs** once the unit has not
 answered for about five minutes. Close any other app connected to the
 unit; if that does not help, switch the unit off at the wall for a few
-seconds to restart its Wi-Fi module. The notice clears by itself once the
-connection has held for about 30 seconds.
+seconds to restart its Wi-Fi module. If you gave the unit's IP address,
+check it has not changed, and change it with **Reconfigure** if it has. The
+notice clears by itself once the connection has held for about 30 seconds.
 
 ### Reporting a problem
 

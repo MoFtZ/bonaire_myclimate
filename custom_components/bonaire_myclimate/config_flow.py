@@ -107,6 +107,42 @@ class BonaireConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         return await self._async_confirm("dhcp_confirm", user_input)
 
+    # compat(2024.6): drop the README's note on reconfigure before 2024.6
+    async def async_step_reconfigure(
+        self,
+        user_input: dict[str, Any] | None = None,
+    ) -> ConfigFlowResult:
+        """Change the unit's address, or clear it for automatic.
+
+        No connection test first: the running entry holds the local port
+        and the unit's one connection. The reload after saving is the test,
+        as setup checks that the unit answers.
+
+        Before Home Assistant 2024.6 a single-entry integration's reconfigure
+        aborts before this step runs; there, the entry is removed and added
+        again (README).
+        """
+        entry = self.hass.config_entries.async_get_entry(self.context["entry_id"])
+        assert entry is not None
+        errors: dict[str, str] = {}
+        suggestion = entry.data.get(CONF_HOST)
+        if user_input is not None:
+            suggestion = user_input.get(CONF_HOST)
+            try:
+                host = _parse_host(suggestion)
+            except vol.Invalid:
+                errors[CONF_HOST] = "invalid_host"
+            else:
+                # The reason is given: older releases default to reauth's.
+                return self.async_update_reload_and_abort(
+                    entry, data=_entry_data(host), reason="reconfigure_successful"
+                )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=_host_schema(suggestion),
+            errors=errors,
+        )
+
     async def _async_confirm(
         self,
         step_id: str,
