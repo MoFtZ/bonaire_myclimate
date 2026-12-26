@@ -73,6 +73,12 @@ class Installation:
         zones = self.zones.get(appliance, ())
         return zones if len(zones) > 1 else ()
 
+    def offered_zones(self, zone: "ZoneInfo | None") -> tuple[str, ...]:
+        """The zones the user can switch now, for the type the unit is in."""
+        if zone is None or not isinstance(zone.type, ApplianceType):
+            return ()
+        return self.zones_for(zone.type)
+
     def zone_name(self, zone_id: str) -> str:
         return self.zone_names.get(zone_id) or zone_id
 

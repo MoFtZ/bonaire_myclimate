@@ -22,7 +22,9 @@ CONNECT_TIMEOUT: Final = 30.0
 ISSUE_POWER_CYCLE: Final = "power_cycle_module"
 
 SERVICE_SEND_RAW: Final = "send_raw_command"
+SERVICE_SET_ZONES: Final = "set_zones"
 ATTR_RAW_COMMAND: Final = "raw_command"
+ATTR_ZONES: Final = "zones"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 
 # Raised once for an entry made when zones were climate presets.

@@ -40,6 +40,16 @@ class TestInstallation(unittest.TestCase):
         self.assertEqual(inst.zones_for(ApplianceType.HEAT), ("1", "2"))
         self.assertEqual(inst.zones_for(ApplianceType.EVAP), ())
 
+    def test_offered_zones_follow_the_type_in_use(self):
+        inst = installation("installation.xml")
+        heating = zone_info("zoneinfo_heat.xml")
+        self.assertEqual(inst.offered_zones(heating), ("1", "2"))
+        evap = ZoneInfo(**{**vars(heating), "type": ApplianceType.EVAP})
+        self.assertEqual(inst.offered_zones(evap), ())
+        unknown = ZoneInfo(**{**vars(heating), "type": "hybrid"})
+        self.assertEqual(inst.offered_zones(unknown), ())
+        self.assertEqual(inst.offered_zones(None), ())
+
     def test_zone_name_falls_back_to_id(self):
         inst = installation("installation.xml")
         self.assertEqual(inst.zone_name("1"), "Living Rooms")

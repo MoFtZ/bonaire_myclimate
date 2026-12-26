@@ -434,6 +434,46 @@ class TestCommands(unittest.TestCase):
                     )
 
 
+ZONED = Installation(
+    {ApplianceType.HEAT: ("1", "2"), ApplianceType.EVAP: ("Common",)}, {}
+)
+
+
+class TestSetZones(unittest.TestCase):
+    def assertRefused(self, reason, info, zone_ids):
+        with self.assertRaises(InvalidCommandError) as ctx:
+            commands.set_zones(ZONED, info, zone_ids)
+        self.assertEqual(ctx.exception.reason, reason)
+
+    def test_builds_sorted_list(self):
+        info = zone(ApplianceType.HEAT, "thermo", zone_list=("1",))
+        self.assertEqual(
+            commands.set_zones(ZONED, info, ["2", "1"]), {"zoneList": "1,2"}
+        )
+
+    def test_collapses_duplicates(self):
+        info = zone(ApplianceType.HEAT, "thermo", zone_list=("1",))
+        self.assertEqual(commands.set_zones(ZONED, info, ["2", "2"]), {"zoneList": "2"})
+
+    def test_refuses_zone_not_offered(self):
+        unavailable = InvalidCommandReason.ZONE_UNAVAILABLE
+        self.assertRefused(unavailable, zone(ApplianceType.HEAT, "thermo"), ["3"])
+        # A single-zone appliance offers no zones to switch.
+        evap = zone(ApplianceType.EVAP, "manual", zone_list=("Common",))
+        self.assertRefused(unavailable, evap, ["Common"])
+        self.assertRefused(unavailable, zone("hybrid", "thermo"), ["1"])
+
+    def test_refused_while_off(self):
+        info = zone(ApplianceType.HEAT, "thermo", system="off")
+        self.assertRefused(InvalidCommandReason.SYSTEM_OFF, info, ["1"])
+
+    def test_zone_ids_validated(self):
+        info = zone(ApplianceType.HEAT, "thermo")
+        for bad in ([], [""], ["1,2"]):
+            with self.subTest(zone_ids=bad):
+                self.assertRefused(InvalidCommandReason.UNSUPPORTED, info, bad)
+
+
 def reported(**fields: str) -> ZoneInfo:
     body = "".join(f"<{key}>{value}</{key}>" for key, value in fields.items())
     return ZoneInfo.from_xml(
