@@ -22,6 +22,9 @@
     }
   },
   "services": {
+    "set_zones": {
+      "service": "mdi:home-switch"
+    },
     "send_raw_command": {
       "service": "mdi:console"
     }
