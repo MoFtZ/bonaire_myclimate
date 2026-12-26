@@ -27,8 +27,10 @@ channel and the latest zone info.
 
 ## Connection life cycle
 
-1. **Discovery.** The session sends a UDP broadcast on port 10001 to each
-   target the caller gives.
+1. **Discovery.** The session sends a UDP discovery request on port 10001
+   to each target the caller gives. The Home Assistant layer gives one per
+   network, to its broadcast address, or, when the entry has the unit's
+   address (`host`), only that address: never both.
 2. **Connect back.** The unit connects to the TCP server on port 10003. Any
    address is accepted only while discovering; otherwise only the unit's.
 3. **Handshake.** The unit's discovery reply, then the installation and the
