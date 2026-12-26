@@ -1,6 +1,6 @@
 """Find the unit, hold a session with it, keep it alive and reconnect.
 
-The unit is found by UDP broadcast and connects back to our TCP server. A
+The unit is found by UDP discovery and connects back to our TCP server. A
 session is the discovery reply, the installation and the zone info
 handshake on that connection; it is live until it is lost. Requests on the
 live session go through its `channel`.
