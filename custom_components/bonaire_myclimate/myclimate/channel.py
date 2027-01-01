@@ -12,19 +12,23 @@ is first sent again on the same connection, up to `zone_info_attempts`
 times in all, as the unit occasionally ignores one on a session it still
 serves; it answers in order, so a late reply to one is a fine answer to
 the next.
+
+A schedule request is asked again too, but no answer only fails it: nothing
+else takes a late schedule for its reply, so the session can go on.
 """
 
 import asyncio
 import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
 from . import messages
 from .errors import CommandError, CommandFailure, MyClimateError, NotConnectedError
 from .messages import MessageType
-from .models import ZoneInfo
+from .models import Schedule, ZoneInfo
 from .timings import Timings
 
 _LOGGER = logging.getLogger(__name__)
@@ -85,6 +89,8 @@ class Channel:
         self._live = asyncio.Event()
         self._request: _Request | None = None
         self._turn = asyncio.Lock()
+        # While a schedule is being read: its messages after the first.
+        self._schedule: asyncio.Queue[ET.Element] | None = None
         # Loop time the latest request ended, or the channel opened.
         self._last_request = 0.0
         # Pushes received while the request in flight waited: logged when
@@ -127,6 +133,17 @@ class Channel:
             request.future.set_result(root)
         else:
             _LOGGER.debug("Ignoring an unexpected acknowledgement")
+
+    def schedule_received(self, generation: int, root: ET.Element) -> None:
+        """Every schedule message on the session: one range of days each."""
+        if self._schedule is None or generation != self._generation:
+            _LOGGER.debug("Ignoring an unexpected schedule")
+            return
+        request = self._request
+        if request is not None and not request.future.done():
+            request.future.set_result(root)
+        else:
+            self._schedule.put_nowait(root)
 
     def zone_info_received(
         self, generation: int, zone_info: ZoneInfo, *, reply: bool
@@ -204,6 +221,37 @@ class Channel:
             )
         return zone_info
 
+    async def get_schedule(self) -> Schedule:
+        """Ask for the schedule and return it, once no more of it follows.
+
+        Raises ConnectionLost, or CommandError(TIMEOUT) when there is no
+        reply even when asked again, which leaves the session as it is.
+        """
+        async with self._turn:
+            generation = self._generation
+            more: asyncio.Queue[ET.Element] = asyncio.Queue()
+            self._schedule = more
+            try:
+                first: ET.Element = await self._exchange(
+                    messages.SCHEDULE_REQUEST,
+                    MessageType.SCHEDULE,
+                    self._timings.response_timeout,
+                    "no schedule",
+                    attempts=self._timings.zone_info_attempts,
+                    ends_session=False,
+                )
+                parts = [first]
+                with suppress(TimeoutError):
+                    while True:
+                        async with asyncio.timeout(self._timings.schedule_gap):
+                            parts.append(await more.get())
+            finally:
+                self._schedule = None
+                self._last_request = asyncio.get_running_loop().time()
+            if self._generation != generation:
+                raise ConnectionLost(sent=True)
+        return Schedule.from_xml(*parts)
+
     async def _exchange(
         self,
         payload: bytes,
@@ -212,9 +260,11 @@ class Channel:
         missing: str,
         *,
         attempts: int = 1,
+        ends_session: bool = True,
     ) -> Any:
         """Send `payload` and wait for its reply, up to `attempts` times on
-        the same connection; the caller has the turn."""
+        the same connection; the caller has the turn. No reply ends the
+        session, or without `ends_session` raises CommandError(TIMEOUT)."""
         generation = self._generation
         if generation is None:
             raise ConnectionLost(sent=False)
@@ -258,6 +308,8 @@ class Channel:
                     loop.time() - sent_at,
                 )
             return result
+        if not ends_session and self._generation == generation:
+            raise CommandError(CommandFailure.TIMEOUT, missing)
         # Silence: the unit no longer serves this session. A late reply
         # would be taken as the next request's, so the session ends here.
         if self._generation == generation:

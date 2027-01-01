@@ -1,5 +1,6 @@
 """Typed views of the installation and zone info messages."""
 
+import datetime
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -44,6 +45,15 @@ def _to_int(value: str | None) -> int | None:
 
 def _zones(value: str | None) -> tuple[str, ...]:
     return tuple(zone for zone in (value or "").split(",") if zone)
+
+
+def _clock(value: str | None) -> datetime.time | None:
+    """A time of day sent as `HHMM`; leading zeros may be missing."""
+    text = (value or "").strip()
+    if not (text.isascii() and text.isdigit()):
+        return None
+    hour, minute = divmod(int(text), 100)
+    return datetime.time(hour, minute) if hour < 24 and minute < 60 else None
 
 
 @dataclass(frozen=True)
@@ -173,3 +183,50 @@ class ZoneInfo:
     def field(self, name: str) -> str | None:
         """Raw protocol value of a post field."""
         return self.raw.get(name)
+
+
+@dataclass(frozen=True)
+class Period:
+    """One entry of the schedule; absent or invalid fields are None.
+
+    One that turns the system on is `active`, with a set point and zones;
+    one that turns it off is `idle`, with only a time.
+    """
+
+    id: str
+    state: str | None
+    time: datetime.time | None
+    set_point: int | None
+    zones: tuple[str, ...]
+
+    @classmethod
+    def from_xml(cls, element: ET.Element, position: int) -> "Period":
+        return cls(
+            id=element.get("id") or str(position),
+            state=element.findtext("state"),
+            time=_clock(element.findtext("time")),
+            set_point=_to_int(element.findtext("setPoint")),
+            zones=_zones(element.findtext("zoneList")),
+        )
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """The wall controller's schedule: the periods of each range of days."""
+
+    ranges: dict[str, tuple[Period, ...]]
+
+    @classmethod
+    def from_xml(cls, *roots: ET.Element) -> "Schedule":
+        """From the messages it came in; a range's periods follow its name."""
+        ranges: dict[str, tuple[Period, ...]] = {}
+        for root in roots:
+            name: str | None = None
+            for element in root.iter():
+                if element.tag == "range":
+                    name = (element.text or "").strip()
+                    ranges[name] = ()
+                elif element.tag == "period" and name is not None:
+                    period = Period.from_xml(element, len(ranges[name]) + 1)
+                    ranges[name] += (period,)
+        return cls(ranges)

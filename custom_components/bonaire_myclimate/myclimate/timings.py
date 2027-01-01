@@ -15,6 +15,10 @@ class Timings:
     zone_info_attempts: int = 3
     # The unit usually acknowledges a post within about a second.
     command_ack_timeout: float = 3.0
+    # The schedule comes as one message per range of days, a second or two
+    # apart, with nothing to mark the last: it is complete once none has
+    # followed for this long.
+    schedule_gap: float = 3.0
     # Tries of a command that went out but got no answer (each ends its
     # session); one that could not be sent does not count.
     command_attempts: int = 3

@@ -10,6 +10,7 @@ import functools
 import unittest
 from dataclasses import replace
 
+from myclimate import messages
 from myclimate.discovery import DiscoveryTarget
 from myclimate.errors import CommandError, CommandFailure, CommandNotAppliedError
 from myclimate.models import ZoneInfo
@@ -245,6 +246,24 @@ class TestMergeWindow(MemoryTestCase):
             queue.post({"mode": "econ"}),
         )
         self.assertEqual(self.unit.posts, [{"setPoint": "24", "mode": "econ"}])
+
+    async def test_schedule_in_between_does_not_split_the_posts(self):
+        queue = self.start(WINDOW)
+        await asyncio.gather(
+            queue.post({"setPoint": "24"}),
+            queue.get_schedule(),
+            queue.post({"mode": "econ"}),
+        )
+        self.assertEqual(self.unit.posts, [{"setPoint": "24", "mode": "econ"}])
+
+    async def test_waiting_schedule_requests_are_one(self):
+        queue = self.start(connect=False)
+        reading = [asyncio.ensure_future(queue.get_schedule()) for _ in range(3)]
+        await asyncio.sleep(0.01)
+        self.link.connect()
+        first, *others = await asyncio.gather(*reading)
+        self.assertEqual(others, [first, first])
+        self.assertEqual(self.unit.received.count(messages.SCHEDULE_REQUEST), 1)
 
     async def test_stop_during_the_window(self):
         loop = asyncio.get_running_loop()

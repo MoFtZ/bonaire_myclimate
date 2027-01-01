@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from myclimate import messages
 from myclimate.channel import ConnectionLost
 from myclimate.errors import CommandError, CommandFailure
-from myclimate.models import ZoneInfo
+from myclimate.models import Schedule, ZoneInfo
 from myclimate.queue import CommandQueue
 from myclimate.timings import Timings
 
@@ -24,6 +24,7 @@ FAST = Timings(
     keepalive_interval=0.3,
     # Shorter than any session a test means to keep.
     stable_after=0.05,
+    schedule_gap=0.1,
 )
 
 
@@ -117,6 +118,14 @@ class FakeChannel:
         self.publish(self.unit.zone_info_xml())
         assert self.zone_info is not None
         return self.zone_info
+
+    async def get_schedule(self) -> Schedule:
+        self._send(messages.SCHEDULE_REQUEST)
+        if self.unit.schedule is None:
+            raise CommandError(CommandFailure.TIMEOUT, "no schedule")
+        return Schedule.from_xml(
+            *(ET.fromstring(message.decode()) for message in self.unit.schedule)
+        )
 
     def _send(self, data: bytes) -> None:
         if not self._live.is_set():

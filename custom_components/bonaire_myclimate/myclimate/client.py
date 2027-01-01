@@ -16,7 +16,7 @@ from typing import Any
 from . import commands
 from .const import IP_MASK, IPV4_PATTERN, PORT_LOCAL
 from .messages import DiscoveryReply
-from .models import Installation, ZoneInfo
+from .models import Installation, Schedule, ZoneInfo
 from .queue import CommandQueue
 from .server import DeviceServer
 from .session import Session, TargetsLookup
@@ -171,6 +171,13 @@ class MyClimateClient:
     async def refresh(self) -> None:
         """Ask the unit for zone info, waiting for a session if needed."""
         await self._queue.refresh()
+
+    async def get_schedule(self) -> Schedule:
+        """Read the wall controller's schedule, waiting for a session if needed.
+
+        Raises CommandError, with TIMEOUT if the unit does not answer.
+        """
+        return await self._queue.get_schedule()
 
     # Wiring
 

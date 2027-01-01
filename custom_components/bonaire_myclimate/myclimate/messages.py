@@ -18,6 +18,7 @@ _DISCOVERY_REQUEST = (
 )
 INSTALLATION_REQUEST = b"<myclimate><get>installation</get></myclimate>"
 ZONE_INFO_REQUEST = b"<myclimate><get>getzoneinfo</get></myclimate>"
+SCHEDULE_REQUEST = b"<myclimate><get>getprogram</get></myclimate>"
 DELETE_REQUEST = b"<myclimate><delete>connection</delete></myclimate>"
 
 
@@ -99,6 +100,7 @@ class MessageType(StrEnum):
     INSTALLATION = "installation"
     ZONE_INFO = "zone_info"
     COMMAND_RESULT = "command_result"
+    SCHEDULE = "schedule"
     UNKNOWN = "unknown"
 
 
@@ -126,6 +128,8 @@ def classify(root: ET.Element) -> MessageType:
         return MessageType.ZONE_INFO
     if response == "postzoneinfo":
         return MessageType.COMMAND_RESULT
+    if response == "getprogram":
+        return MessageType.SCHEDULE
     return MessageType.UNKNOWN
 
 

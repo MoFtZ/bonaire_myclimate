@@ -1,0 +1,1 @@
+<myclimate><response>getprogram</response><range>weekday</range><period id="1"><time>1626</time><setPoint>20</setPoint><zoneList>1,2</zoneList><state>active</state></period><period id="2"><time>1726</time><state>idle</state></period><period id="3"><state>disabled</state></period><period id="4"><state>disabled</state></period></myclimate>

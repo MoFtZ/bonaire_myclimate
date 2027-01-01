@@ -1,9 +1,16 @@
 """Tests for the Installation and ZoneInfo models."""
 
+import datetime
 import unittest
 
 from myclimate import messages
-from myclimate.models import ApplianceType, Installation, ZoneInfo
+from myclimate.models import (
+    ApplianceType,
+    Installation,
+    Period,
+    Schedule,
+    ZoneInfo,
+)
 
 from tests.fixtures import load_fixture
 
@@ -14,6 +21,75 @@ def installation(name: str) -> Installation:
 
 def zone_info(name: str) -> ZoneInfo:
     return ZoneInfo.from_xml(messages.decode(load_fixture(name)))
+
+
+def schedule(xml: str) -> Schedule:
+    return Schedule.from_xml(messages.decode(f"<myclimate>{xml}</myclimate>".encode()))
+
+
+class TestSchedule(unittest.TestCase):
+    def test_periods(self):
+        read = Schedule.from_xml(
+            messages.decode(load_fixture("program_weekday.xml")),
+            messages.decode(load_fixture("program_weekend.xml")),
+        )
+        self.assertEqual(
+            read.ranges["weekday"],
+            (
+                Period("1", "active", datetime.time(16, 26), 20, ("1", "2")),
+                Period("2", "idle", datetime.time(17, 26), None, ()),
+                Period("3", "disabled", None, None, ()),
+                Period("4", "disabled", None, None, ()),
+            ),
+        )
+        self.assertEqual(
+            [period.state for period in read.ranges["weekend"]], ["disabled"] * 4
+        )
+
+    def test_any_period_can_turn_the_system_on(self):
+        on = (
+            "<time>0{}00</time><setPoint>2{}</setPoint>"
+            "<zoneList>1</zoneList><state>active</state>"
+        )
+        xml = "".join(
+            f'<period id="{n}">{on.format(n, n)}</period>' for n in range(1, 5)
+        )
+        self.assertEqual(
+            schedule(f"<range>weekday</range>{xml}").ranges["weekday"],
+            tuple(
+                Period(str(n), "active", datetime.time(n), 20 + n, ("1",))
+                for n in range(1, 5)
+            ),
+        )
+
+    def test_several_ranges_in_one_message(self):
+        period = "<period><setPoint>{}</setPoint></period>"
+        beside = f"<range>a</range>{period.format(1)}<range>b</range>{period.format(2)}"
+        for xml in (beside, f"<days>{beside}</days>"):
+            with self.subTest(xml=xml):
+                ranges = schedule(xml).ranges
+                self.assertEqual(
+                    {name: [p.set_point for p in ps] for name, ps in ranges.items()},
+                    {"a": [1], "b": [2]},
+                )
+
+    def test_times(self):
+        for text, time in [
+            ("0", datetime.time(0, 0)),
+            ("630", datetime.time(6, 30)),
+            ("0630", datetime.time(6, 30)),
+            ("2359", datetime.time(23, 59)),
+            ("2400", None),
+            ("1260", None),
+            ("16:26", None),
+            ("", None),
+        ]:
+            with self.subTest(text=text):
+                xml = f"<range>a</range><period><time>{text}</time></period>"
+                self.assertEqual(schedule(xml).ranges["a"][0].time, time)
+
+    def test_empty(self):
+        self.assertEqual(schedule("<response>getprogram</response>").ranges, {})
 
 
 class TestApplianceType(unittest.TestCase):

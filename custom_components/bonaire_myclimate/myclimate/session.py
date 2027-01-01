@@ -222,6 +222,8 @@ class Session:
             )
         elif kind is MessageType.COMMAND_RESULT:
             self._channel.ack_received(generation, root)
+        elif kind is MessageType.SCHEDULE:
+            self._channel.schedule_received(generation, root)
         waiter = self._waiter
         if waiter is not None and waiter[0] is kind and not waiter[1].done():
             waiter[1].set_result(root)

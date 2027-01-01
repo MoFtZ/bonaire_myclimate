@@ -108,6 +108,37 @@ may be absent.
 Any subset of the zone info fields may be posted. The ack names no post:
 messages carry no request id.
 
+### Schedule
+
+```xml
+<myclimate><get>getprogram</get></myclimate>
+```
+
+```xml
+<myclimate>
+  <response>getprogram</response>
+  <range>weekday</range>
+  <period id="1">
+    <time>1626</time>
+    <setPoint>20</setPoint>
+    <zoneList>1,2</zoneList>
+    <state>active</state>
+  </period>
+  <period id="2"><time>1726</time><state>idle</state></period>
+  <period id="3"><state>disabled</state></period>
+  <period id="4"><state>disabled</state></period>
+</myclimate>
+```
+
+The schedule set at the wall controller, which the unit follows in
+`program`. It comes as one message per range of days, such as `weekday` and
+`weekend`, a second or two apart, with nothing to mark the last. It does not
+say whether it is for heating or cooling.
+
+Each range has four periods. One that turns the system on is `active`, with
+a set point and zones. One that turns it off is `idle`, with only a time. A
+period not in use is `disabled`. `time` is `HHMM`.
+
 ### Delete
 
 `<myclimate><delete>connection</delete></myclimate>` ends the session.

@@ -8,7 +8,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 
-from myclimate import commands
+from myclimate import commands, messages
 from myclimate.client import MyClimateClient, MyClimateState
 from myclimate.discovery import DiscoveryTarget
 from myclimate.errors import (
@@ -21,6 +21,7 @@ from myclimate.models import ZoneInfo
 from myclimate.server import DeviceServer
 from myclimate.timings import Timings
 
+from tests.fixtures import load_fixture
 from tests.protocol.fakes import FAST, until
 from tests.protocol.test_session import HOST
 from tests.sim.unit import SimulatedUnit
@@ -71,6 +72,63 @@ class ClientTestCase(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(2):
             await client.wait_ready()
         return client
+
+
+class TestSchedule(ClientTestCase):
+    def asked(self) -> int:
+        return self.unit.received.count(messages.SCHEDULE_REQUEST)
+
+    async def test_every_range_is_read(self):
+        client = await self.start()
+        schedule = await client.get_schedule()
+        self.assertEqual(list(schedule.ranges), ["weekday", "weekend"])
+        self.assertEqual(schedule.ranges["weekday"][0].set_point, 20)
+        self.assertEqual(self.asked(), 1)
+
+    async def test_a_range_for_each_day(self):
+        client = await self.start()
+        days = ["monday", "tuesday", "wednesday", "thursday", "friday"]
+        self.unit.schedule = [
+            load_fixture("program_weekday.xml").replace(b"weekday", day.encode())
+            for day in days
+        ]
+        self.assertEqual(list((await client.get_schedule()).ranges), days)
+
+    async def test_no_answer_keeps_the_session(self):
+        client = await self.start()
+        self.unit.schedule = None
+        with self.assertRaises(CommandError) as raised:
+            await client.get_schedule()
+        self.assertIs(raised.exception.reason, CommandFailure.TIMEOUT)
+        self.assertEqual(self.asked(), FAST.zone_info_attempts)
+        await client.send({"setPoint": "24"})
+        self.assertEqual(client.state.zone_info.set_point, 24)
+        self.assertEqual(self.unit.connections, 1)
+
+    async def test_pushes_meanwhile(self):
+        client = await self.start()
+        reading = asyncio.ensure_future(client.get_schedule())
+        await until(self.asked)
+        self.unit.external_change(setPoint="25")
+        self.assertEqual(list((await reading).ranges), ["weekday", "weekend"])
+        self.assertEqual(client.state.zone_info.set_point, 25)
+
+    async def test_read_again_on_the_next_session(self):
+        client = await self.start()
+        reading = asyncio.ensure_future(client.get_schedule())
+        await until(self.asked)
+        self.unit.close_session()
+        self.assertEqual(list((await reading).ranges), ["weekday", "weekend"])
+        self.assertEqual(self.unit.connections, 2)
+
+    async def test_stop_while_reading(self):
+        client = await self.start()
+        reading = asyncio.ensure_future(client.get_schedule())
+        await until(self.asked)
+        await client.stop()
+        with self.assertRaises(CommandError) as raised:
+            await reading
+        self.assertIs(raised.exception.reason, CommandFailure.STOPPED)
 
 
 class TestLifecycle(ClientTestCase):

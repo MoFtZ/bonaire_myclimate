@@ -9,7 +9,7 @@ from .errors import (
     InvalidCommandReason,
     MyClimateError,
 )
-from .models import ApplianceType, Installation, ZoneInfo
+from .models import ApplianceType, Installation, Period, Schedule, ZoneInfo
 from .timings import Timings
 
 __all__ = [
@@ -23,6 +23,8 @@ __all__ = [
     "MyClimateClient",
     "MyClimateError",
     "MyClimateState",
+    "Period",
+    "Schedule",
     "Timings",
     "ZoneInfo",
 ]

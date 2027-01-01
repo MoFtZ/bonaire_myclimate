@@ -14,11 +14,12 @@ import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
+from typing import Any
 
 from . import commands, messages
 from .channel import Channel, ConnectionLost
 from .errors import CommandError, CommandFailure, CommandNotAppliedError
-from .models import COMMON_ZONE, PER_TYPE_FIELDS, ZoneInfo
+from .models import COMMON_ZONE, PER_TYPE_FIELDS, Schedule, ZoneInfo
 from .tasks import TaskFactory
 from .timings import Timings
 
@@ -34,6 +35,11 @@ class _Kind(enum.Enum):
     POST = "post"  # merged, verified, shown in the overlay
     RAW = "raw"  # sent as given, acknowledged only; a refresh follows it
     REFRESH = "refresh"  # a zone info request
+    SCHEDULE = "schedule"  # a schedule request
+
+
+# They change nothing, so posts merge across them.
+_READS = (_Kind.REFRESH, _Kind.SCHEDULE)
 
 
 @dataclass
@@ -52,7 +58,7 @@ class _Item:
     # Loop time by which the latest caller wants an answer: a merged item
     # runs until then, and earlier callers time out on their own.
     deadline: float
-    future: "asyncio.Future[None]"
+    future: "asyncio.Future[Any]"
     # Zone info when the command started, and fields since changed by
     # others, which the overlay no longer shows.
     baseline: ZoneInfo | None = None
@@ -124,9 +130,9 @@ class CommandQueue:
     - One request at a time, in order: the unit's replies name no request.
     - A post waiting for its turn absorbs newer posts (later values win per
       field), and every caller gets the shared result: a burst of clicks
-      is not replayed one by one. A waiting refresh does not stop this:
-      the post keeps its place before it. A waiting refresh absorbs a
-      newer one.
+      is not replayed one by one. A waiting refresh or schedule request
+      does not stop this: the post keeps its place before it. Each of those
+      absorbs a newer one of its kind.
     - A post reaching an idle queue waits `Timings.merge_window` (fixed,
       no cap) before it runs, so the posts sent with it (a scene, an
       automation) go out with it as one. Only a post waits: a refresh, a
@@ -266,7 +272,12 @@ class CommandQueue:
         """Ask for zone info; merged with a refresh already waiting."""
         await self._enqueue(_Kind.REFRESH, {})
 
-    async def _enqueue(self, kind: _Kind, fields: dict[str, str]) -> None:
+    async def get_schedule(self) -> Schedule:
+        """Ask for the schedule; merged with a request already waiting."""
+        schedule: Schedule = await self._enqueue(_Kind.SCHEDULE, {})
+        return schedule
+
+    async def _enqueue(self, kind: _Kind, fields: dict[str, str]) -> Any:
         if self._stopped:
             raise CommandError(CommandFailure.STOPPED, "Client stopped")
         loop = asyncio.get_running_loop()
@@ -291,7 +302,7 @@ class CommandQueue:
                 CommandFailure.TIMEOUT,
                 f"Not confirmed within {self._timings.command_deadline}s",
             )
-        item.future.result()
+        return item.future.result()
 
     def _refresh_next(self) -> None:
         """Put a refresh first in the queue: one already waiting, else one
@@ -313,7 +324,7 @@ class CommandQueue:
             # never when either turns the system off, nor a type switch
             # into a post with settings for the old type.
             last = next(
-                (i for i in reversed(self._waiting) if i.kind is not _Kind.REFRESH),
+                (i for i in reversed(self._waiting) if i.kind not in _READS),
                 None,
             )
             if (
@@ -335,8 +346,8 @@ class CommandQueue:
                 )
                 return last if replaced else None
             return last
-        if kind is _Kind.REFRESH:
-            return next((i for i in self._waiting if i.kind is _Kind.REFRESH), None)
+        if kind in _READS:
+            return next((i for i in self._waiting if i.kind is kind), None)
         return None
 
     def _reported_type(self) -> str | None:
@@ -392,7 +403,7 @@ class CommandQueue:
         item = self._waiting.popleft()
         self._current = item
         try:
-            await self._run(item)
+            result = await self._run(item)
         except CommandError as error:
             if not item.future.done():
                 item.future.set_exception(error)
@@ -402,12 +413,13 @@ class CommandQueue:
                 item.future.set_exception(error)
         else:
             if not item.future.done():
-                item.future.set_result(None)
+                item.future.set_result(result)
         finally:
             self._current = None
         self._update_pending()
 
-    async def _run(self, item: _Item) -> None:
+    async def _run(self, item: _Item) -> Schedule | None:
+        """Run one item; only a schedule request has a result."""
         loop = asyncio.get_running_loop()
         if loop.time() >= item.deadline:
             raise CommandError(CommandFailure.TIMEOUT, "Expired while queued")
@@ -418,6 +430,8 @@ class CommandQueue:
                 elif item.kind is _Kind.RAW:
                     await self._attempts(item.fields)
                     self._refresh_next()
+                elif item.kind is _Kind.SCHEDULE:
+                    return await self._read_schedule()
                 else:
                     await self._attempts(None)
         except TimeoutError:
@@ -425,6 +439,16 @@ class CommandQueue:
                 CommandFailure.TIMEOUT,
                 f"Not confirmed within {self._timings.command_deadline}s",
             ) from None
+        return None
+
+    async def _read_schedule(self) -> Schedule:
+        """Ask for the schedule, again on the next session if this one ends."""
+        while True:
+            await self._channel.wait_live()
+            try:
+                return await self._channel.get_schedule()
+            except ConnectionLost as error:
+                _LOGGER.debug("Schedule not read: %s", error)
 
     async def _run_post(self, item: _Item) -> None:
         await self._channel.wait_live()

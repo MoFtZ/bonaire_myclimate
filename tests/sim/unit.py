@@ -62,6 +62,8 @@ class SimulatedUnit:
     - `external_change(**fields)`: a change made at the wall, pushed unless
       `push=False`.
     - `after_post(fields)`: called once a post is applied, before its ack.
+    - `schedule`: the messages sent for a getprogram, one per range of days;
+      None leaves the request unanswered.
     - `close_after`: close each connection this long after it is made
       (before `time_scale`); None never does.
     - `idle_limit`: see the module docstring; None keeps every session.
@@ -87,6 +89,10 @@ class SimulatedUnit:
         self.idle_resets = 0
         self.tcp_port = 0
         self.installation = load_fixture(installation)
+        self.schedule: list[bytes] | None = [
+            load_fixture("program_weekday.xml"),
+            load_fixture("program_weekend.xml"),
+        ]
         self.state: dict[str, str] = {}
         self.room_temps: dict[str, str] = {}
         self._load_state(load_fixture(zone_info))
@@ -388,6 +394,9 @@ class SimulatedUnit:
             await self._send(self.installation, INSTALLATION_DELAY)
         elif get == "getzoneinfo":
             await self._send(self.zone_info_xml(), ZONE_INFO_DELAY)
+        elif get == "getprogram":
+            for message in self.schedule or ():
+                await self._send(message, ZONE_INFO_DELAY)
         elif root.findtext("delete") == "connection":
             await self._send(self.zone_info_xml(push=True), DELETE_PUSH_DELAY)
             await asyncio.sleep(DELETE_CLOSE_DELAY * self.time_scale)
