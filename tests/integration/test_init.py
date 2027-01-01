@@ -189,6 +189,10 @@ async def test_fixed_ids(
             f"{UNIQUE_ID}_connectivity",
             "binary_sensor.bonaire_myclimate_connectivity",
         ),
+        (
+            f"{UNIQUE_ID}_schedule_override",
+            "binary_sensor.bonaire_myclimate_schedule_override",
+        ),
     }
 
     devices = dr.async_entries_for_config_entry(

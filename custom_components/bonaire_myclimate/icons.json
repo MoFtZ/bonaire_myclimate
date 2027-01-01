@@ -1,5 +1,13 @@
 {
   "entity": {
+    "binary_sensor": {
+      "schedule_override": {
+        "default": "mdi:calendar-check",
+        "state": {
+          "on": "mdi:calendar-edit"
+        }
+      }
+    },
     "switch": {
       "zone": {
         "default": "mdi:home-outline",

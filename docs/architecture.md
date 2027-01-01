@@ -18,7 +18,7 @@ does are in [protocol.md](protocol.md).
 | `CommandQueue` | Which command runs next: merging, the merge window, the zone bridge, verification, deadlines, and the `pending` fields of commands not yet finished. |
 | `commands` | Builds and validates the fields of a command (pure functions). |
 | `messages`, `models` | Builds requests and parses the unit's messages. |
-| `BonaireCoordinator` | The client's state as Home Assistant data (`BonaireData`, with the pending fields applied), and availability after repeated failures. |
+| `BonaireCoordinator` | The client's state as Home Assistant data (`BonaireData`, with the pending fields applied), availability after repeated failures, and the last schedule read, with whether the unit departs from it. |
 | Entities | Show `BonaireData` and build commands through `commands`; they hold no connection state. |
 
 `Session` owns connection state, `CommandQueue` owns command state, and
@@ -82,6 +82,17 @@ on the client it owns. A second Reconfigure is refused until the first
 one's reload has finished, so it never races that reload for the port,
 and an entry being set up or unloaded is not tested, as Home Assistant
 cannot unload it then.
+
+## The schedule
+
+The unit does not say that its schedule is overridden, so `schedule`
+compares: in `program`, the reported set point and zones against the period
+in effect now. Within five minutes of a change of period both periods count,
+as the unit's clock may differ.
+
+The coordinator reads the schedule only in `program`: when it has none, once
+an hour, and before it reports an override, as a schedule edited at the wall
+looks like one until it is read again.
 
 ## Rules not to break
 

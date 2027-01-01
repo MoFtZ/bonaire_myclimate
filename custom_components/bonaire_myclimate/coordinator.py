@@ -6,18 +6,21 @@ import logging
 import time
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components import network
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
 )
+from homeassistant.util import dt as dt_util
 
 from .compat import COORDINATOR_TAKES_ENTRY, UPDATE_FAILED_TRANSLATES
 from .const import (
@@ -34,8 +37,11 @@ from .myclimate import (
     MyClimateClient,
     MyClimateError,
     MyClimateState,
+    Schedule,
     Timings,
     ZoneInfo,
+    in_program,
+    is_overridden,
 )
 from .myclimate.const import BROADCAST_ADDRESS, PORT_LOCAL
 from .myclimate.discovery import local_ip_for
@@ -58,6 +64,10 @@ class Thresholds:
     unavailable_after_attempts: int = 3
     # Reconnecting failing this long suggests power-cycling the Wi-Fi module.
     repair_after: float = 300.0
+    # In program, the schedule is read again once it is this old: it may
+    # have been edited at the wall. Sooner if it could not be read.
+    schedule_max_age: float = 3600.0
+    schedule_retry: float = 300.0
 
 
 def parse_host(value: str | None) -> str | None:
@@ -156,6 +166,10 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
 
     It starts and stops the client, retrying the local port in the
     background while it is taken.
+
+    It keeps the last schedule read, and in program compares the unit with
+    it at each report and each minute. Before it says the schedule is
+    overridden it reads it again, as an edit at the wall looks the same.
     """
 
     config_entry: BonaireConfigEntry
@@ -193,6 +207,11 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
         self._warned_host: str | None = None
         self._device_shown: tuple[str | None, str | None] | None = None
         self._port_task: asyncio.Task[None] | None = None
+        self._schedule: Schedule | None = None
+        self._schedule_due = 0.0  # time.monotonic()
+        self._schedule_task: asyncio.Task[None] | None = None
+        self._schedule_overridden: bool | None = None
+        self._stop_minutes: CALLBACK_TYPE | None = None
         self._client = client_factory(
             targets=self.async_discovery_targets,
             on_state=self._on_state,
@@ -209,6 +228,11 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
         """Whether the client holds the local port."""
         return self._client.started
 
+    @property
+    def schedule_overridden(self) -> bool | None:
+        """Whether the unit departs from its schedule; None if not known."""
+        return self._schedule_overridden
+
     async def async_discovery_targets(self) -> list[DiscoveryTarget]:
         return await async_get_discovery_targets(self.hass, self._host())
 
@@ -217,6 +241,9 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
 
         Retrying setup instead would remove the entities each time.
         """
+        self._stop_minutes = async_track_time_interval(
+            self.hass, self._each_minute, timedelta(minutes=1)
+        )
         if await self._async_start_client():
             return
         _LOGGER.warning(
@@ -235,6 +262,9 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
         In that order, so a retry cannot raise the issue again.
         `wait_for_close` waits for the unit to end the session.
         """
+        if self._stop_minutes is not None:
+            self._stop_minutes()
+            self._stop_minutes = None
         task, self._port_task = self._port_task, None
         try:
             if task is not None:
@@ -270,6 +300,61 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
                     "TCP port %s is free; looking for the MyClimate unit", PORT_LOCAL
                 )
                 return
+
+    async def async_get_schedule(self) -> Schedule:
+        """Read the schedule from the unit, and keep it."""
+        schedule = await self._client.get_schedule()
+        self._schedule = schedule
+        self._schedule_read(self._thresholds.schedule_max_age)
+        return schedule
+
+    async def _async_refresh_schedule(self) -> None:
+        try:
+            await self.async_get_schedule()
+        except MyClimateError as error:
+            _LOGGER.debug("Schedule not read: %s", error)
+            self._schedule_read(self._thresholds.schedule_retry)
+
+    @callback
+    def _schedule_read(self, next_read: float) -> None:
+        """The schedule was read, or could not be: decide with what there is."""
+        self._schedule_due = time.monotonic() + next_read
+        if self._check_schedule(self._client.state, just_read=True):
+            self.async_update_listeners()
+
+    @callback
+    def _each_minute(self, _now: datetime) -> None:
+        """The schedule moves on without a report from the unit."""
+        if self._check_schedule(self._client.state):
+            self.async_update_listeners()
+
+    def _check_schedule(
+        self, state: MyClimateState, *, just_read: bool = False
+    ) -> bool:
+        """Update `schedule_overridden`; whether it changed."""
+        before = self._schedule_overridden
+        zone = state.zone_info
+        if zone is None or not in_program(zone):
+            self._schedule_overridden = None if zone is None else False
+            return self._schedule_overridden != before
+        overridden = (
+            is_overridden(self._schedule, zone, dt_util.now())
+            if self._schedule is not None
+            else None
+        )
+        unconfirmed = overridden is True and before is not True and not just_read
+        if unconfirmed or time.monotonic() >= self._schedule_due:
+            self._read_schedule_soon(state)
+        if not unconfirmed:
+            self._schedule_overridden = overridden
+        return self._schedule_overridden != before
+
+    def _read_schedule_soon(self, state: MyClimateState) -> None:
+        running = self._schedule_task is not None and not self._schedule_task.done()
+        if state.connected and not running:
+            self._schedule_task = self._create_task(
+                self._async_refresh_schedule(), "bonaire_myclimate schedule"
+            )
 
     def _host(self) -> str | None:
         """The stored address, checked as the form checks it.
@@ -335,6 +420,7 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
         self._has_connected = self._has_connected or state.connected
         self._update_device(state)
         self._update_power_cycle_issue(state)
+        self._check_schedule(state)
         unreachable = self._unreachable(state)
         if unreachable:
             # Kept current for the connectivity sensor.

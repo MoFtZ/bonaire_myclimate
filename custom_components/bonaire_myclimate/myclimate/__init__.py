@@ -10,6 +10,7 @@ from .errors import (
     MyClimateError,
 )
 from .models import ApplianceType, Installation, Period, Schedule, ZoneInfo
+from .schedule import in_program, is_overridden
 from .timings import Timings
 
 __all__ = [
@@ -27,4 +28,6 @@ __all__ = [
     "Schedule",
     "Timings",
     "ZoneInfo",
+    "in_program",
+    "is_overridden",
 ]

@@ -16,7 +16,8 @@ protocol as far as it is known is in [docs/protocol.md](docs/protocol.md).
   the target temperature, the zones, the unit's own modes such as `econ`, and
   the fan speed.
 - One switch per zone, named after the zones on the unit.
-- Whether Home Assistant can reach the unit.
+- Whether Home Assistant can reach the unit, and whether the schedule set at
+  the wall controller is overridden.
 - Only the modes your unit has, detected from its installation.
 - Changes made at the wall controller show up within seconds.
 
@@ -90,6 +91,12 @@ or later; on an older release, delete the integration and add it again.
   and restored within seconds does not turn it off: it goes off when
   reconnecting has failed three times in a row, which is also when the
   other entities become unavailable.
+- `binary_sensor.bonaire_myclimate_schedule_override`: on while the system is
+  in `program` but the temperature or zones are not the schedule's, because
+  someone changed them. Off while it follows the schedule, and in any other
+  mode. It takes up to five minutes to notice a change made right as the
+  schedule moves on. Not on a system with only evaporative cooling, which has
+  no `program`.
 
 The entity IDs are fixed and do not depend on the unit's serial, so a
 replaced Wi-Fi module just works.

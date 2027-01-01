@@ -206,7 +206,7 @@ async def _get_schedule(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
     """The wall controller's schedule, as the unit reports it."""
     entry = _loaded_entry(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
     try:
-        schedule = await entry.runtime_data.client.get_schedule()
+        schedule = await entry.runtime_data.async_get_schedule()
     except MyClimateError as error:
         if isinstance(error, CommandError) and error.reason is CommandFailure.TIMEOUT:
             raise HomeAssistantError(
