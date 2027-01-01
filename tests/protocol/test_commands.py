@@ -96,6 +96,7 @@ class TestCommands(unittest.TestCase):
             (ApplianceType.EVAP, "manual", True),
             (ApplianceType.HEAT, "fan", False),
             (ApplianceType.EVAP, "fan", False),
+            (ApplianceType.EVAP, "program", False),
             (ApplianceType.EVAP, "a mode not known here", False),
             (ApplianceType.HEAT, None, False),
             ("hybrid", "thermo", False),
@@ -156,17 +157,19 @@ class TestCommands(unittest.TestCase):
                 self.assertEqual(commands.preset(heat, mode), {"mode": mode})
         self.assertEqual(commands.preset(cool, "thermo"), {"mode": "thermo"})
 
-    def test_preset_program_refused(self):
+    def test_preset_program(self):
         for type_ in (ApplianceType.HEAT, ApplianceType.COOL):
             with self.subTest(type=type_):
-                with self.assertRaises(InvalidCommandError) as ctx:
-                    commands.preset(zone(type_, "thermo"), "program")
-                self.assertEqual(ctx.exception.reason, InvalidCommandReason.UNSUPPORTED)
+                self.assertEqual(
+                    commands.preset(zone(type_, "thermo"), "program"),
+                    {"mode": "program"},
+                )
 
     def test_preset_mode_of_another_type_refused(self):
         cases = [
             (ApplianceType.COOL, "boost"),
             (ApplianceType.COOL, "econ"),
+            (ApplianceType.EVAP, "program"),
             (ApplianceType.HEAT, "manual"),
             (ApplianceType.EVAP, "econ"),
             (ApplianceType.HEAT, "fan"),
@@ -640,6 +643,21 @@ class TestSetClimate(unittest.TestCase):
             with self.subTest(type=type_, mode=mode, setting=setting):
                 self.assertRefused(refused, type_, mode, **setting)
 
+    def test_program_takes_nothing_else(self):
+        for type_ in ("heat", "cool"):
+            with self.subTest(type=type_):
+                self.assertEqual(
+                    self.build(type_, "program"),
+                    {"system": "on", "type": type_, "mode": "program"},
+                )
+                for setting in ({"set_point": 21}, {"zone_ids": ["1"]}):
+                    self.assertRefused(
+                        InvalidCommandReason.SETTING_NOT_IN_MODE,
+                        type_,
+                        "program",
+                        **setting,
+                    )
+
     def test_the_only_zone_of_a_type(self):
         installation = Installation(
             {ApplianceType.HEAT: ("1", "2"), ApplianceType.COOL: ("1",)}, {}
@@ -668,8 +686,7 @@ class TestSetClimate(unittest.TestCase):
             ("cool", "econ"),
             ("heat", "manual"),
             ("evap", "econ"),
-            ("heat", "program"),
-            ("cool", "program"),
+            ("evap", "program"),
             ("heat", ""),
         ):
             with self.subTest(type=type_, mode=mode):

@@ -170,6 +170,7 @@ switching back to it. A post that switches type can set them too: they are
 then the new type's. Zone changes sent while off are acknowledged but not
 applied, and a zone change sent in `program` keeps `program`.
 
+Posting `program` starts the schedule, with its own set point and zones.
 In `program` the unit works as in `thermo`, with the set point changed by
 the schedule. With no period of the schedule in effect the wall shows `--`
 and `setPoint` was 236.

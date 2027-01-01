@@ -87,7 +87,7 @@
       "message": "That mode cannot be chosen for this system."
     },
     "setting_not_in_mode": {
-      "message": "This mode does not take that setting. The heating and cooling modes take a temperature, fan and manual take a fan speed, and the evaporative thermo mode takes a level."
+      "message": "This mode does not take that setting. The heating and cooling modes take a temperature, fan and manual take a fan speed, and the evaporative thermo mode takes a level. In program the schedule sets the temperature and zones."
     },
     "system_off": {
       "message": "Zones cannot be changed while the system is off."
@@ -156,7 +156,7 @@
         },
         "temperature": {
           "name": "Temperature",
-          "description": "The target in whole degrees Celsius, for the heating and cooling modes except fan."
+          "description": "The target in whole degrees Celsius, for the heating and cooling modes except fan and program."
         },
         "fan_speed": {
           "name": "Fan speed",
@@ -168,7 +168,7 @@
         },
         "zones": {
           "name": "Zones",
-          "description": "The zones to have on in that system, by their ID on the unit, for example 2, or 1 and 2. Left out, its zones do not change."
+          "description": "The zones to have on in that system, by their ID on the unit, for example 2, or 1 and 2. Left out, its zones do not change. Not for program, whose schedule sets them."
         },
         "config_entry_id": {
           "name": "Configuration entry",

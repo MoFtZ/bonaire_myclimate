@@ -19,6 +19,7 @@ set_climate:
             - econ
             - thermo
             - boost
+            - program
             - manual
             - fan
     temperature:

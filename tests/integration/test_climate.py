@@ -47,6 +47,7 @@ from tests.integration.common import ENTITY_ID, external, set_up, until
 from tests.integration.plugin import MockConfigEntry
 from tests.sim.unit import SimulatedUnit
 
+HEAT_MODES = ["econ", "thermo", "boost", "program"]
 HEAT_COOL_MODES = [HVACMode.OFF, HVACMode.HEAT, HVACMode.COOL, HVACMode.FAN_ONLY]
 FAN_SPEEDS = ["1", "2", "3", "4", "5", "6", "7", "8"]
 EVAP_MODES = ["manual", "boost", "thermo"]
@@ -88,7 +89,7 @@ async def test_heat_modes_are_operations(
     state = climate(hass)
     assert state.state == HVACMode.HEAT
     assert state.attributes[ATTR_HVAC_MODES] == HEAT_COOL_MODES
-    assert state.attributes[ATTR_SWING_MODES] == ["econ", "thermo", "boost"]
+    assert state.attributes[ATTR_SWING_MODES] == HEAT_MODES
     assert state.attributes[ATTR_SWING_MODE] == "thermo"
     assert state.attributes[ATTR_TEMPERATURE] == 22
     assert state.attributes["current_temperature"] == 21
@@ -128,7 +129,7 @@ async def test_zone_preset_while_off_refused(
     state = climate(hass)
     assert state.attributes[ATTR_PRESET_MODES] == ["1", "2", "1,2"]
     assert state.attributes[ATTR_PRESET_MODE] is None
-    assert state.attributes[ATTR_SWING_MODES] == ["econ", "thermo", "boost"]
+    assert state.attributes[ATTR_SWING_MODES] == HEAT_MODES
     assert state.attributes[ATTR_SWING_MODE] is None
 
     with pytest.raises(ServiceValidationError) as raised:
@@ -177,22 +178,29 @@ async def test_a_scene_saved_while_off_only_turns_off(
 
 
 @pytest.mark.parametrize("unit_options", [{"zone_info": "zoneinfo_cool.xml"}])
-async def test_cool_shows_program_only_while_in_it(
+async def test_cool_starts_and_leaves_program(
     hass: HomeAssistant,
     loaded_entry: MockConfigEntry,
     unit: SimulatedUnit,
 ) -> None:
     state = climate(hass)
-    assert state.state == HVACMode.COOL
-    assert state.attributes[ATTR_SWING_MODES] == ["thermo"]
+    assert state.attributes[ATTR_SWING_MODES] == ["thermo", "program"]
     assert state.attributes[ATTR_SWING_MODE] == "thermo"
 
-    await external(hass, unit, mode="program")
+    await call(hass, SERVICE_SET_SWING_MODE, swing_mode="program")
 
+    assert unit.posts == [{"mode": "program"}]
+    # The schedule brings its own temperature and zones.
     state = climate(hass)
     assert state.state == HVACMode.COOL
-    assert state.attributes[ATTR_SWING_MODES] == ["thermo", "program"]
     assert state.attributes[ATTR_SWING_MODE] == "program"
+    assert state.attributes[ATTR_TEMPERATURE] == 19
+    assert state.attributes[ATTR_PRESET_MODE] == "2"
+
+    await call(hass, SERVICE_SET_SWING_MODE, swing_mode="thermo")
+
+    assert unit.posts[-1] == {"mode": "thermo"}
+    assert climate(hass).attributes[ATTR_SWING_MODE] == "thermo"
 
 
 @pytest.mark.parametrize("unit_options", [{"zone_info": "zoneinfo_heat_program.xml"}])
@@ -203,7 +211,7 @@ async def test_program_takes_a_temperature(
 ) -> None:
     state = climate(hass)
     assert state.attributes[ATTR_SWING_MODE] == "program"
-    assert state.attributes[ATTR_SWING_MODES] == ["econ", "thermo", "boost", "program"]
+    assert state.attributes[ATTR_SWING_MODES] == HEAT_MODES
     assert features(hass) & TARGET
     assert state.attributes[ATTR_TEMPERATURE] == 10
 
@@ -218,7 +226,7 @@ async def test_program_takes_a_temperature(
     await call(hass, SERVICE_SET_SWING_MODE, swing_mode="thermo")
 
     assert unit.posts[-1] == {"mode": "thermo"}
-    assert climate(hass).attributes[ATTR_SWING_MODES] == ["econ", "thermo", "boost"]
+    assert climate(hass).attributes[ATTR_SWING_MODE] == "thermo"
 
 
 @pytest.mark.parametrize("unit_options", [{"zone_info": "zoneinfo_heat_program.xml"}])
@@ -255,7 +263,7 @@ async def test_level_in_fan_only(
     assert unit.posts[-1] == {"system": "on", "type": "heat", "mode": "thermo"}
     state = climate(hass)
     assert state.state == HVACMode.HEAT
-    assert state.attributes[ATTR_SWING_MODES] == ["econ", "thermo", "boost"]
+    assert state.attributes[ATTR_SWING_MODES] == HEAT_MODES
     assert state.attributes[ATTR_SWING_MODE] == "thermo"
 
 
@@ -897,7 +905,6 @@ async def test_control_the_unit_lacks_refused(
     entity = BonaireClimate(loaded_entry.runtime_data)
 
     for request in (
-        entity.async_set_swing_mode("program"),
         entity.async_set_swing_mode("turbo"),
         entity.async_set_preset_mode("eco"),
         entity.async_set_preset_mode("3"),

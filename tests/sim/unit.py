@@ -37,6 +37,9 @@ PUSH_CYCLE = 22.5
 # The unit drops a session left without requests for about four minutes
 # (issue #24).
 IDLE_LIMIT = 240.0
+# What the schedule sets when program starts.
+SCHEDULE_SET_POINT = "19"
+SCHEDULE_ZONES = "2"
 # After a delete: one more push, then the connection is closed.
 DELETE_PUSH_DELAY = 1.4
 DELETE_CLOSE_DELAY = 1.0
@@ -233,7 +236,8 @@ class SimulatedUnit:
 
         A post that switches type restores that type's own values, except
         those it sets itself. Zones set with a switch are the new type's,
-        and do not turn the fan off.
+        and do not turn the fan off. Starting program brings the schedule's
+        set point and zones.
         """
         mode_before = self.state.get("mode")
         new_type = fields.get("type")
@@ -245,6 +249,11 @@ class SimulatedUnit:
             if key != "zoneList":
                 self.state[key] = value
         self._settle_set_point(set_point)
+        if self.state.get("mode") == "program" and (
+            switched or mode_before != "program"
+        ):
+            self.state["setPoint"] = fields.get("setPoint", SCHEDULE_SET_POINT)
+            self.state["zoneList"] = SCHEDULE_ZONES
         if self.state.get("type") == "evap":
             self._settle_evap(
                 left_boost=mode_before == "boost" and "fanSpeed" not in fields

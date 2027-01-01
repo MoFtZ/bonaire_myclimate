@@ -67,8 +67,10 @@ class _Item:
     intermediate: dict[str, str] = field(default_factory=dict)
 
 
-def _turns_off(fields: Mapping[str, str]) -> bool:
-    return fields.get("system") == "off"
+def _stands_alone(fields: Mapping[str, str]) -> bool:
+    """Turning the system off, or starting program: settings chosen before
+    or after either would not mean the same as part of it."""
+    return fields.get("system") == "off" or fields.get("mode") == "program"
 
 
 def _switches_type(fields: Mapping[str, str], type_now: str | None) -> bool:
@@ -136,11 +138,12 @@ class CommandQueue:
     - A post reaching an idle queue waits `Timings.merge_window` (fixed,
       no cap) before it runs, so the posts sent with it (a scene, an
       automation) go out with it as one. Only a post waits: a refresh, a
-      raw command or a post turning the system off merges with nothing,
-      and work behind a command in flight never waits.
+      raw command or a post that turns the system off or starts program
+      merges with nothing, and work behind a command in flight never waits.
     - A post that turns the system off never merges with another, before
       or after it: settings meant for while it is on are sent while it is
-      on, and one failing does not fail the other's callers.
+      on, and one failing does not fail the other's callers. Nor does one
+      that starts program, whose schedule sets the set point and zones.
     - A post that changes the type or mode merges into a waiting one only if
       the waiting settings still mean the same afterwards; otherwise they go
       first (docs/architecture.md). A waiting switch that sets only a mode is
@@ -321,7 +324,7 @@ class CommandQueue:
     def _mergeable(self, kind: _Kind, fields: Mapping[str, str]) -> _Item | None:
         if kind is _Kind.POST:
             # The last waiting post, unless a raw command came after it;
-            # never when either turns the system off, nor a type switch
+            # never when either stands alone, nor a type switch
             # into a post with settings for the old type.
             last = next(
                 (i for i in reversed(self._waiting) if i.kind not in _READS),
@@ -330,8 +333,8 @@ class CommandQueue:
             if (
                 last is None
                 or last.kind is not _Kind.POST
-                or _turns_off(last.fields)
-                or _turns_off(fields)
+                or _stands_alone(last.fields)
+                or _stands_alone(fields)
             ):
                 return None
             type_ = self._type_queued()
@@ -391,10 +394,14 @@ class CommandQueue:
                 await self._wakeup.wait()
             # Idle until now: let the posts sent with this one join it.
             # Callers' deadlines keep counting, and stop() cancels the wait.
-            # Not for a post turning the system off: nothing merges with it.
+            # Not for a post that stands alone: nothing merges with it.
             first = self._waiting[0]
             window = self._timings.merge_window
-            if window > 0 and first.kind is _Kind.POST and not _turns_off(first.fields):
+            if (
+                window > 0
+                and first.kind is _Kind.POST
+                and not _stands_alone(first.fields)
+            ):
                 await asyncio.sleep(window)
             while self._waiting:
                 await self._run_next()

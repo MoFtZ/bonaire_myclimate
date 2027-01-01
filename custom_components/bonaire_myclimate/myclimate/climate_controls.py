@@ -61,14 +61,10 @@ def set_zone_preset(
 
 
 def operations(zone: ZoneInfo) -> list[str]:
-    """The unit's modes, for the type in use: none in fan only."""
+    """The unit's modes for the type in use: none in fan only."""
     if zone.mode == "fan" or not isinstance(zone.type, ApplianceType):
         return []
-    modes = list(commands.MODES[zone.type])
-    if zone.mode == "program":
-        # The unit's schedule: shown while the unit runs it, never set.
-        modes.append("program")
-    return modes
+    return list(commands.MODES[zone.type])
 
 
 def operation(zone: ZoneInfo) -> str | None:

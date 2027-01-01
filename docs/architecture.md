@@ -122,7 +122,9 @@ cannot unload it then.
   point also goes out before fan only, which has none, and a fan speed or
   evap level before another mode. Settings chosen after a switch go with
   it. A waiting switch that sets only a mode is replaced by the next one, and
-  nothing is combined with turning the system off.
+  nothing is combined with turning the system off. Nor with starting
+  `program`: its schedule sets the set point and zones, so one chosen
+  before it goes out before it, and one chosen after overrides it.
 - **A type switch names the mode to come back to.** The unit would restore
   the type's own last mode, which may be fan only. The client keeps the
   mode each type was last asked for or reported in, fan only aside, and the

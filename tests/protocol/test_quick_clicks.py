@@ -102,6 +102,7 @@ ACTIONS: dict[str, Action] = {
     "cool at 26": temperature(26, cool),
     "econ": operation("econ"),
     "boost": operation("boost"),
+    "program": operation("program"),
     "level 5": level("5"),
     "zone 1": zones("1"),
     "zone 2": zones("2"),

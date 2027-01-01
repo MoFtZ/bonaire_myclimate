@@ -70,12 +70,13 @@ or later; on an older release, delete the integration and add it again.
   | Label | In automations | Values |
   | --- | --- | --- |
   | Zones | `preset_mode` | The combinations of your zones, such as `1,2` |
-  | Operation | `swing_mode` | Heating: `econ`, `thermo`, `boost`. Cooling: `thermo`. Evaporative: `manual`, `boost`, `thermo` |
+  | Operation | `swing_mode` | Heating: `econ`, `thermo`, `boost`, `program`. Cooling: `thermo`, `program`. Evaporative: `manual`, `boost`, `thermo` |
   | Level | `fan_mode` | `1` to `8` |
 
   "Level" is the comfort level in evaporative `thermo`, and otherwise the
-  fan speed. A list the mode does not have is hidden, and nothing is
-  selected while the system is off.
+  fan speed. `program` follows the schedule set at the wall controller,
+  which sets the temperature and zones. A list the mode does not have is
+  hidden, and nothing is selected while the system is off.
 - `switch.bonaire_myclimate_zone_<n>`: one per zone, named after the zone
   on the unit. A zone renamed on the unit shows after a reload. An
   appliance with a single zone has no switch, unless `Common` is listed
@@ -113,14 +114,16 @@ data:
 | --- | --- | --- |
 | `heat` | `econ`, `thermo`, `boost` | `temperature` |
 | `cool` (refrigerated) | `thermo` | `temperature` |
+| `heat`, `cool` | `program` | |
 | `evap` (evaporative) | `manual` | `fan_speed` |
 | `evap` | `boost` | |
 | `evap` | `thermo` | `level` |
 | any | `fan` | `fan_speed` |
 
 `temperature` is in whole degrees Celsius, `fan_speed` and `level` go from
-1 to 8, and `zones` works in every mode, as for `set_zones`. Each system
-keeps its own zones, so these are only for the one you name.
+1 to 8, and `zones` works in every mode except `program`, as for
+`set_zones`. Each system keeps its own zones, so these are only for the one
+you name.
 
 ### `bonaire_myclimate.set_zones`
 

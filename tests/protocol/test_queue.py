@@ -256,6 +256,12 @@ class TestMergeWindow(MemoryTestCase):
         )
         self.assertEqual(self.unit.posts, [{"setPoint": "24", "mode": "econ"}])
 
+    async def test_starting_program_is_sent_alone(self):
+        queue = self.start(WINDOW)
+        posts = [{"setPoint": "24"}, {"mode": "program"}, {"zoneList": "1"}]
+        await asyncio.gather(*(queue.post(fields) for fields in posts))
+        self.assertEqual(self.unit.posts, posts)
+
     async def test_waiting_schedule_requests_are_one(self):
         queue = self.start(connect=False)
         reading = [asyncio.ensure_future(queue.get_schedule()) for _ in range(3)]

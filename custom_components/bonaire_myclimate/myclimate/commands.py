@@ -25,16 +25,17 @@ class Setting(enum.Enum):
 
 
 # The modes that can be chosen for each appliance type, in the order to
-# offer them, and the setting each takes. Fan is left out: each type has it,
-# and it is no mode to come back to. So is program, the unit's schedule,
-# which cannot be started from here yet.
+# offer them, and the setting each takes. Program takes none: the unit's
+# schedule sets the temperature and zones. Fan is left out: each type has it,
+# and it is no mode to come back to.
 MODES: Mapping[ApplianceType, Mapping[str, Setting | None]] = {
     ApplianceType.HEAT: {
         "econ": Setting.TEMPERATURE,
         "thermo": Setting.TEMPERATURE,
         "boost": Setting.TEMPERATURE,
+        "program": None,
     },
-    ApplianceType.COOL: {"thermo": Setting.TEMPERATURE},
+    ApplianceType.COOL: {"thermo": Setting.TEMPERATURE, "program": None},
     ApplianceType.EVAP: {
         "manual": Setting.FAN_SPEED,
         "boost": None,
@@ -93,11 +94,7 @@ def is_resumable(type_: ApplianceType | str | None, mode: str | None) -> bool:
     """Whether `mode` is one to come back to when `type_` is chosen again:
     not fan only, nor a mode not known here."""
     type_ = ApplianceType.parse(type_)
-    if not isinstance(type_, ApplianceType):
-        return False
-    if mode == "program":
-        return type_ != ApplianceType.EVAP
-    return mode in MODES[type_]
+    return isinstance(type_, ApplianceType) and mode in MODES[type_]
 
 
 def _choose(
@@ -327,6 +324,11 @@ def set_climate(
                 InvalidCommandReason.SETTING_NOT_IN_MODE,
                 f"{appliance.value} {mode} takes no {setting.value}",
             )
+    if zone_ids is not None and mode == "program":
+        raise InvalidCommandError(
+            InvalidCommandReason.SETTING_NOT_IN_MODE,
+            "The schedule sets the zones in program",
+        )
 
     fields = _with_mode({"system": "on", "type": appliance.value}, appliance, mode)
     if set_point is not None:

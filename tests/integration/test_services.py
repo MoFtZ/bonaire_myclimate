@@ -383,7 +383,8 @@ async def test_set_climate_switches_with_its_settings_and_zones(
     ("data", "key"),
     [
         ({"system": "evap", "mode": "manual"}, "unsupported"),
-        ({"system": "heat", "mode": "program"}, "mode_unavailable"),
+        ({"system": "heat", "mode": "manual"}, "mode_unavailable"),
+        ({"system": "heat", "mode": "program", "zones": [1]}, "setting_not_in_mode"),
         ({"system": "heat", "mode": "thermo", "level": 3}, "setting_not_in_mode"),
         ({"system": "heat", "mode": "fan", "fan_speed": 9}, "out_of_range"),
         ({"system": "heat", "mode": "fan", "zones": ["3"]}, "zone_unavailable"),

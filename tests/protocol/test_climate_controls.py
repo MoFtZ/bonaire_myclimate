@@ -94,13 +94,14 @@ class TestClimateControls(unittest.TestCase):
 
     def test_operations_are_the_modes_to_choose_from(self):
         evap = ["manual", "boost", "thermo"]
-        heat = ["econ", "thermo", "boost"]
+        heat = ["econ", "thermo", "boost", "program"]
+        cool = ["thermo", "program"]
         cases = {
             "zoneinfo_heat": (heat, "thermo"),
             "zoneinfo_heat_econ": (heat, "econ"),
-            "zoneinfo_heat_program": ([*heat, "program"], "program"),
+            "zoneinfo_heat_program": (heat, "program"),
             "zoneinfo_heat_fan": ([], None),
-            "zoneinfo_cool": (["thermo"], "thermo"),
+            "zoneinfo_cool": (cool, "thermo"),
             "zoneinfo_evap_fan": ([], None),
             "zoneinfo_evap_manual": (evap, "manual"),
             "zoneinfo_evap_boost": (evap, "boost"),
@@ -110,14 +111,6 @@ class TestClimateControls(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(climate_controls.operations(reported(name)), modes)
                 self.assertEqual(climate_controls.operation(reported(name)), shown)
-
-    def test_cool_can_leave_program(self):
-        program = reported("zoneinfo_cool", mode="program")
-        self.assertEqual(climate_controls.operations(program), ["thermo", "program"])
-        self.assertEqual(climate_controls.operation(program), "program")
-        self.assertEqual(
-            climate_controls.set_operation(program, "thermo"), {"mode": "thermo"}
-        )
 
     def test_unknown_mode_or_type_shows_no_operation(self):
         self.assertIsNone(
@@ -130,7 +123,9 @@ class TestClimateControls(unittest.TestCase):
     def test_choosing_an_operation(self):
         cases = [
             ("zoneinfo_heat", "econ", {"mode": "econ"}),
+            ("zoneinfo_heat", "program", {"mode": "program"}),
             ("zoneinfo_heat_program", "thermo", {"mode": "thermo"}),
+            ("zoneinfo_cool", "program", {"mode": "program"}),
             ("zoneinfo_evap_boost", "manual", {"mode": "manual"}),
             ("zoneinfo_evap_manual", "thermo", {"mode": "thermo"}),
             ("zoneinfo_evap_thermo", "boost", {"mode": "boost", "fanSpeed": "8"}),
@@ -143,7 +138,8 @@ class TestClimateControls(unittest.TestCase):
 
     def test_operation_refused(self):
         for name, value in (
-            ("zoneinfo_heat", "program"),
+            ("zoneinfo_evap_manual", "program"),
+            ("zoneinfo_heat_fan", "program"),
             ("zoneinfo_heat", "3"),
             ("zoneinfo_cool", "econ"),
             ("zoneinfo_heat_fan", "econ"),
@@ -177,7 +173,9 @@ class TestClimateControls(unittest.TestCase):
         off = reported("zoneinfo_off")
         self.assertEqual(climate_controls.zone_presets(TWO, off), ["1", "2", "1,2"])
         self.assertIsNone(climate_controls.zone_preset(TWO, off))
-        self.assertEqual(climate_controls.operations(off), ["econ", "thermo", "boost"])
+        self.assertEqual(
+            climate_controls.operations(off), ["econ", "thermo", "boost", "program"]
+        )
         self.assertIsNone(climate_controls.operation(off))
 
     def test_level_shown_only_when_known_and_on(self):
