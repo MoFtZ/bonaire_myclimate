@@ -122,6 +122,9 @@
     "not_ready": {
       "message": "The MyClimate unit has not reported its state yet."
     },
+    "no_schedule": {
+      "message": "The MyClimate unit did not send its schedule."
+    },
     "unreachable": {
       "message": "Cannot reach the MyClimate unit."
     },
@@ -184,6 +187,16 @@
         "config_entry_id": {
           "name": "Configuration entry",
           "description": "The MyClimate system to send to. Optional: the loaded one is used."
+        }
+      }
+    },
+    "get_schedule": {
+      "name": "Get schedule",
+      "description": "Reads the schedule set at the wall controller. Takes several seconds and changes nothing.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Configuration entry",
+          "description": "The MyClimate system to read from. Optional: the loaded one is used."
         }
       }
     },

@@ -1,9 +1,9 @@
-"""The integration's actions: send_raw_command, set_zones and set_climate."""
+"""The integration's actions."""
 
 from dataclasses import replace
 
 import pytest
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.setup import async_setup_component
 
@@ -13,6 +13,7 @@ from tests.integration.common import external, set_up, until
 from tests.integration.plugin import MockConfigEntry
 from tests.sim.unit import SimulatedUnit
 
+GET_SCHEDULE = "get_schedule"
 SERVICE = "send_raw_command"
 SET_CLIMATE = "set_climate"
 SET_ZONES = "set_zones"
@@ -165,6 +166,7 @@ async def test_service_registered_once(
     await set_up(hass, loaded_entry)
 
     assert sorted(hass.services.async_services_for_domain(DOMAIN)) == [
+        GET_SCHEDULE,
         SERVICE,
         SET_CLIMATE,
         SET_ZONES,
@@ -427,3 +429,80 @@ async def test_set_climate_invalid_data(
         await set_climate(hass, **data)
 
     assert unit.posts == []
+
+
+@pytest.mark.parametrize("with_entry_id", [False, True])
+async def test_get_schedule(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+    unit: SimulatedUnit,
+    with_entry_id: bool,
+) -> None:
+    unit.posts.clear()
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        GET_SCHEDULE,
+        {"config_entry_id": loaded_entry.entry_id} if with_entry_id else {},
+        blocking=True,
+        return_response=True,
+    )
+
+    unused = {"state": "disabled", "time": None, "temperature": None, "zones": []}
+    assert response == {
+        "schedule": {
+            "weekday": [
+                {
+                    "period": "1",
+                    "state": "active",
+                    "time": "16:26",
+                    "temperature": 20,
+                    "zones": ["1", "2"],
+                },
+                {
+                    "period": "2",
+                    "state": "idle",
+                    "time": "17:26",
+                    "temperature": None,
+                    "zones": [],
+                },
+                {"period": "3", **unused},
+                {"period": "4", **unused},
+            ],
+            "weekend": [{"period": str(n), **unused} for n in range(1, 5)],
+        }
+    }
+    assert unit.posts == []
+
+
+async def test_get_schedule_needs_a_response_variable(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry
+) -> None:
+    supported = hass.services.supports_response(DOMAIN, GET_SCHEDULE)
+    assert supported is SupportsResponse.ONLY
+
+
+async def test_get_schedule_not_answered(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, unit: SimulatedUnit
+) -> None:
+    unit.schedule = None
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await hass.services.async_call(
+            DOMAIN, GET_SCHEDULE, {}, blocking=True, return_response=True
+        )
+
+    assert raised.value.translation_key == "no_schedule"
+    # The session is kept, so the entities still follow the unit.
+    assert loaded_entry.runtime_data.client.state.connected
+
+
+async def test_get_schedule_not_loaded(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, DOMAIN, {})
+
+    with pytest.raises(ServiceValidationError) as raised:
+        await hass.services.async_call(
+            DOMAIN, GET_SCHEDULE, {}, blocking=True, return_response=True
+        )
+
+    assert raised.value.translation_key == "not_loaded"

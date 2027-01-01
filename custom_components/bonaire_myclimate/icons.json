@@ -16,6 +16,9 @@
     "set_zones": {
       "service": "mdi:home-switch"
     },
+    "get_schedule": {
+      "service": "mdi:calendar-clock"
+    },
     "send_raw_command": {
       "service": "mdi:console"
     }

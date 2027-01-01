@@ -1,12 +1,18 @@
-"""The integration's actions: `set_climate`, `set_zones` and `send_raw_command`."""
+"""The integration's actions: changing the climate and zones, reading the
+schedule, and sending raw commands."""
 
 from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .compat import SERVICE_CALL_HAS_HASS
@@ -16,17 +22,26 @@ from .const import (
     ATTR_LEVEL,
     ATTR_MODE,
     ATTR_RAW_COMMAND,
+    ATTR_SCHEDULE,
     ATTR_SYSTEM,
     ATTR_TEMPERATURE,
     ATTR_ZONES,
     DOMAIN,
+    SERVICE_GET_SCHEDULE,
     SERVICE_SEND_RAW,
     SERVICE_SET_CLIMATE,
     SERVICE_SET_ZONES,
 )
 from .coordinator import BonaireConfigEntry
 from .entity import current_zone, not_ready, send_command, translated_error
-from .myclimate import ApplianceType, MyClimateError, commands
+from .myclimate import (
+    ApplianceType,
+    CommandError,
+    CommandFailure,
+    MyClimateError,
+    Period,
+    commands,
+)
 from .myclimate.const import FIELD_NAME_PATTERN
 from .schema import vol
 
@@ -102,6 +117,9 @@ SET_CLIMATE_SCHEMA = vol.Schema(
 )
 
 
+GET_SCHEDULE_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+
+
 def _loaded_entry(hass: HomeAssistant, entry_id: str | None) -> BonaireConfigEntry:
     """The requested entry, or the one loaded entry; it must be loaded."""
     if entry_id is not None:
@@ -174,6 +192,40 @@ async def _async_set_climate(call: ServiceCall) -> None:
     await _set_climate(call.hass, call)
 
 
+def _period(period: Period) -> dict[str, Any]:
+    return {
+        "period": period.id,
+        "state": period.state,
+        "time": period.time.strftime("%H:%M") if period.time is not None else None,
+        "temperature": period.set_point,
+        "zones": list(period.zones),
+    }
+
+
+async def _get_schedule(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
+    """The wall controller's schedule, as the unit reports it."""
+    entry = _loaded_entry(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+    try:
+        schedule = await entry.runtime_data.client.get_schedule()
+    except MyClimateError as error:
+        if isinstance(error, CommandError) and error.reason is CommandFailure.TIMEOUT:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="no_schedule",
+            ) from error
+        raise translated_error(error) from error
+    return {
+        ATTR_SCHEDULE: {
+            days: [_period(period) for period in periods]
+            for days, periods in schedule.ranges.items()
+        }
+    }
+
+
+async def _async_get_schedule(call: ServiceCall) -> ServiceResponse:
+    return await _get_schedule(call.hass, call)
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the services once, from `async_setup`."""
     # compat(2025.1): register the _async_* handlers only
@@ -185,6 +237,16 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     set_climate: Callable[[ServiceCall], Coroutine[Any, Any, None]] = (
         _async_set_climate if SERVICE_CALL_HAS_HASS else partial(_set_climate, hass)
+    )
+    get_schedule: Callable[[ServiceCall], Coroutine[Any, Any, ServiceResponse]] = (
+        _async_get_schedule if SERVICE_CALL_HAS_HASS else partial(_get_schedule, hass)
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_SCHEDULE,
+        get_schedule,
+        schema=GET_SCHEDULE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN,

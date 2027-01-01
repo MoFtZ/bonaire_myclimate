@@ -142,6 +142,41 @@ zone off. On a system without `Common`, at least one zone must stay on.
 Heating and cooling each keep their own zones, and `set_zones` changes those
 of the one in use. To switch and change zones together, use `set_climate`.
 
+### `bonaire_myclimate.get_schedule`
+
+Reads the schedule set at the wall controller, which the unit follows in
+`program`. It changes nothing, and takes several seconds:
+
+```yaml
+action: bonaire_myclimate.get_schedule
+response_variable: result
+```
+
+`result` then holds the periods for each range of days, named as the unit
+names them:
+
+```yaml
+schedule:
+  weekday:
+    - period: "1"
+      state: active
+      time: "16:26"
+      temperature: 20
+      zones: ["1", "2"]
+    - period: "2"
+      state: idle
+      time: "17:26"
+      temperature: null
+      zones: []
+    # periods 3 and 4
+  weekend:
+    # the same
+```
+
+Each range has four periods. One that turns the system on is `active`, with
+a temperature and zones, and one that turns it off is `idle`. A period not in
+use is `disabled`.
+
 ### `bonaire_myclimate.send_raw_command`
 
 Sends fields to the unit exactly as given, for settings Home Assistant does

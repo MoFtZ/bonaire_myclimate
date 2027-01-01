@@ -67,6 +67,13 @@ set_zones:
       selector:
         config_entry:
           integration: bonaire_myclimate
+get_schedule:
+  fields:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: bonaire_myclimate
 send_raw_command:
   fields:
     raw_command:

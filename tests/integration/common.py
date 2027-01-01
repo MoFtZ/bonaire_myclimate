@@ -47,6 +47,7 @@ FAST = Timings(
     # Off unless a test sets it: the fixture's unit keeps idle sessions.
     keepalive_interval=30.0,
     stable_after=0.1,
+    schedule_gap=0.2,
     command_ack_timeout=1.0,
     command_attempts=3,
     command_deadline=5.0,
