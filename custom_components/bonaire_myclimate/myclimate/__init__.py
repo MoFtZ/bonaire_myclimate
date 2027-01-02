@@ -10,7 +10,7 @@ from .errors import (
     MyClimateError,
 )
 from .models import ApplianceType, Installation, Period, Schedule, ZoneInfo
-from .schedule import in_program, is_overridden
+from .schedule import Entry, build_periods, in_program, is_overridden
 from .timings import Timings
 
 __all__ = [
@@ -18,6 +18,7 @@ __all__ = [
     "CommandError",
     "CommandFailure",
     "DiscoveryTarget",
+    "Entry",
     "Installation",
     "InvalidCommandError",
     "InvalidCommandReason",
@@ -28,6 +29,7 @@ __all__ = [
     "Schedule",
     "Timings",
     "ZoneInfo",
+    "build_periods",
     "in_program",
     "is_overridden",
 ]

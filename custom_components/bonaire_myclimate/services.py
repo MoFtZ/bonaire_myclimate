@@ -1,5 +1,5 @@
-"""The integration's actions: changing the climate and zones, reading the
-schedule, and sending raw commands."""
+"""The integration's actions: changing the climate and zones, reading and
+setting the schedule, and sending raw commands."""
 
 from collections.abc import Callable, Coroutine
 from functools import partial
@@ -14,22 +14,27 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 
 from .compat import SERVICE_CALL_HAS_HASS
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
+    ATTR_DAYS,
     ATTR_FAN_SPEED,
     ATTR_LEVEL,
     ATTR_MODE,
+    ATTR_PERIODS,
     ATTR_RAW_COMMAND,
     ATTR_SCHEDULE,
     ATTR_SYSTEM,
     ATTR_TEMPERATURE,
+    ATTR_TIME,
     ATTR_ZONES,
     DOMAIN,
     SERVICE_GET_SCHEDULE,
     SERVICE_SEND_RAW,
     SERVICE_SET_CLIMATE,
+    SERVICE_SET_SCHEDULE,
     SERVICE_SET_ZONES,
 )
 from .coordinator import BonaireConfigEntry
@@ -38,11 +43,14 @@ from .myclimate import (
     ApplianceType,
     CommandError,
     CommandFailure,
+    Entry,
     MyClimateError,
     Period,
     commands,
 )
 from .myclimate.const import FIELD_NAME_PATTERN
+from .myclimate.models import PERIODS
+from .myclimate.schedule import RANGE_NAMES
 from .schema import vol
 
 
@@ -118,6 +126,36 @@ SET_CLIMATE_SCHEMA = vol.Schema(
 
 
 GET_SCHEDULE_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+
+
+def _entry(value: dict[str, Any]) -> Entry:
+    zones = value.get(ATTR_ZONES)
+    if zones is not None and ATTR_TEMPERATURE not in value:
+        raise vol.Invalid("zones needs a temperature; without one, it turns off")
+    return Entry(
+        time=value[ATTR_TIME].replace(second=0, microsecond=0),
+        set_point=value.get(ATTR_TEMPERATURE),
+        zones=tuple(zones) if zones is not None else None,
+    )
+
+
+_ENTRY = vol.Schema(
+    {
+        vol.Required(ATTR_TIME): cv.time,
+        vol.Optional(ATTR_TEMPERATURE): _whole_number,
+        vol.Optional(ATTR_ZONES): vol.All(_ZONES, vol.Length(min=1)),
+    }
+)
+
+SET_SCHEDULE_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_DAYS): vol.All(cv.string, vol.Lower, vol.In(RANGE_NAMES)),
+        vol.Required(ATTR_PERIODS): vol.All(
+            [vol.All(_ENTRY, _entry)], vol.Length(max=PERIODS)
+        ),
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
 
 
 def _loaded_entry(hass: HomeAssistant, entry_id: str | None) -> BonaireConfigEntry:
@@ -226,6 +264,24 @@ async def _async_get_schedule(call: ServiceCall) -> ServiceResponse:
     return await _get_schedule(call.hass, call)
 
 
+async def _set_schedule(hass: HomeAssistant, call: ServiceCall) -> None:
+    """Replace the periods of one range of days."""
+    coordinator = _loaded_entry(hass, call.data.get(ATTR_CONFIG_ENTRY_ID)).runtime_data
+    installation = coordinator.data.state.installation
+    if installation is None:
+        raise not_ready()
+    try:
+        await coordinator.async_set_schedule(
+            installation, call.data[ATTR_DAYS], call.data[ATTR_PERIODS]
+        )
+    except MyClimateError as error:
+        raise translated_error(error) from error
+
+
+async def _async_set_schedule(call: ServiceCall) -> None:
+    await _set_schedule(call.hass, call)
+
+
 def async_setup_services(hass: HomeAssistant) -> None:
     """Register the services once, from `async_setup`."""
     # compat(2025.1): register the _async_* handlers only
@@ -240,6 +296,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
     )
     get_schedule: Callable[[ServiceCall], Coroutine[Any, Any, ServiceResponse]] = (
         _async_get_schedule if SERVICE_CALL_HAS_HASS else partial(_get_schedule, hass)
+    )
+    set_schedule: Callable[[ServiceCall], Coroutine[Any, Any, None]] = (
+        _async_set_schedule if SERVICE_CALL_HAS_HASS else partial(_set_schedule, hass)
+    )
+    # Administrators only: it replaces what was entered at the wall.
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_SET_SCHEDULE, set_schedule, schema=SET_SCHEDULE_SCHEMA
     )
     hass.services.async_register(
         DOMAIN,

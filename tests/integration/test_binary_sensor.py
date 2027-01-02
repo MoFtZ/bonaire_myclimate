@@ -18,6 +18,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.bonaire_myclimate.compat import BinarySensorDeviceClass
+from custom_components.bonaire_myclimate.const import DOMAIN
 from custom_components.bonaire_myclimate.coordinator import BonaireCoordinator
 from custom_components.bonaire_myclimate.myclimate import MyClimateState
 from tests.integration.common import ENTITY_ID as CLIMATE_ID
@@ -271,6 +272,29 @@ async def test_edited_schedule_is_no_override(
 
     assert override(hass) == STATE_OFF
     assert STATE_ON not in states
+
+
+async def test_new_schedule_is_no_override_at_once(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+    unit: SimulatedUnit,
+) -> None:
+    unit.schedule = all_day(20)
+    await start_program(hass, unit)
+    await until(lambda: override(hass) == STATE_OFF)
+
+    await hass.services.async_call(
+        DOMAIN,
+        "set_schedule",
+        {
+            "days": "all",
+            "periods": [{"time": "00:00", "temperature": 23, "zones": ["1"]}],
+        },
+        blocking=True,
+    )
+    assert override(hass) == STATE_OFF
+    # The unit has not followed it by the time it is read again.
+    await until(lambda: override(hass) == STATE_ON)
 
 
 async def test_schedule_not_answered(

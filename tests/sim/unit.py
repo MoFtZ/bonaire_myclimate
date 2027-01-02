@@ -40,6 +40,16 @@ IDLE_LIMIT = 240.0
 # What the schedule sets when program starts.
 SCHEDULE_SET_POINT = "19"
 SCHEDULE_ZONES = "2"
+_DAYS = (
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+)
+_RANGES = {"weekday": _DAYS[:5], "weekend": _DAYS[5:], "all": _DAYS}
 # After a delete: one more push, then the connection is closed.
 DELETE_PUSH_DELAY = 1.4
 DELETE_CLOSE_DELAY = 1.0
@@ -67,6 +77,8 @@ class SimulatedUnit:
     - `after_post(fields)`: called once a post is applied, before its ack.
     - `schedule`: the messages sent for a getprogram, one per range of days;
       None leaves the request unanswered.
+    - `schedule_posts`: the range of every posted schedule, in order. Each
+      changes `schedule`, unless `keep_schedule` is set.
     - `close_after`: close each connection this long after it is made
       (before `time_scale`); None never does.
     - `idle_limit`: see the module docstring; None keeps every session.
@@ -96,6 +108,8 @@ class SimulatedUnit:
             load_fixture("program_weekday.xml"),
             load_fixture("program_weekend.xml"),
         ]
+        self.schedule_posts: list[str] = []
+        self.keep_schedule = False
         self.state: dict[str, str] = {}
         self.room_temps: dict[str, str] = {}
         self._load_state(load_fixture(zone_info))
@@ -418,21 +432,61 @@ class SimulatedUnit:
             self.posts.append(fields)
             if not self.answer_posts:
                 return
-            if self.ack_script:
-                delay, result = self.ack_script.pop(0)
-            else:
-                delay, result = ACK_DELAY, "ok"
+            delay, result = self._next_ack()
             if result == "ok":
                 self.apply_post(fields)
                 if self.after_post is not None:
                     self.after_post(fields)
-            if result is None:
-                return
+            await self._acknowledge("postzoneinfo", delay, result)
+        elif root.findtext("post") == "postprogram":
+            self.schedule_posts.append(root.findtext("range", ""))
+            delay, result = self._next_ack()
+            if result == "ok" and not self.keep_schedule:
+                self.apply_schedule(request)
+            await self._acknowledge("postprogram", delay, result)
+
+    def _next_ack(self) -> tuple[float, str | None]:
+        return self.ack_script.pop(0) if self.ack_script else (ACK_DELAY, "ok")
+
+    async def _acknowledge(self, post: str, delay: float, result: str | None) -> None:
+        if result is not None:
             ack = (
-                "<myclimate><response>postzoneinfo</response>"
+                f"<myclimate><response>{post}</response>"
                 f"<result>{result}</result></myclimate>"
+            )
+            await self._send(ack.encode(), delay)
+
+    def apply_schedule(self, request: bytes) -> None:
+        """Change the posted days, then group the days as a unit does."""
+        by_day: dict[str, str] = {}
+        for message in (*(self.schedule or ()), request):
+            root = ET.fromstring(message.decode())
+            days = root.findtext("range", "")
+            for day in _RANGES.get(days, (days,)):
+                by_day[day] = _periods(root)
+        groups: tuple[str, ...] = _DAYS
+        for names in (("all",), ("weekday", "weekend")):
+            if all(len({by_day.get(d) for d in _RANGES[name]}) == 1 for name in names):
+                groups = names
+                break
+        self.schedule = [
+            (
+                "<myclimate><response>getprogram</response>"
+                f"<range>{name}</range>{by_day[_RANGES.get(name, (name,))[0]]}"
+                "</myclimate>"
             ).encode()
-            await self._send(ack, delay)
+            for name in groups
+        ]
+
+
+def _periods(root: ET.Element) -> str:
+    """A schedule message's periods, without the space between them."""
+    return "".join(
+        f'<period id="{period.get("id")}">'
+        + "".join(f"<{field.tag}>{field.text}</{field.tag}>" for field in period)
+        + "</period>"
+        for period in root.iter("period")
+    )
 
 
 def _numbered(zone_list: str) -> set[int]:

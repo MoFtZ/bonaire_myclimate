@@ -2,13 +2,14 @@
 
 import logging
 import xml.etree.ElementTree as ET
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from xml.sax.saxutils import escape
 
 from .const import FIELD_NAME_PATTERN, MAX_MESSAGE_SIZE
 from .errors import InvalidCommandError, InvalidCommandReason
+from .models import Period
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -126,7 +127,7 @@ def classify(root: ET.Element) -> MessageType:
         return MessageType.INSTALLATION
     if response == "getzoneinfo" or root.findtext("post") == "postzoneinfo":
         return MessageType.ZONE_INFO
-    if response == "postzoneinfo":
+    if response in ("postzoneinfo", "postprogram"):
         return MessageType.COMMAND_RESULT
     if response == "getprogram":
         return MessageType.SCHEDULE
@@ -169,3 +170,27 @@ def build_post(fields: Mapping[str, str]) -> bytes:
             )
     body = "".join(f"<{key}>{escape(value)}</{key}>" for key, value in fields.items())
     return f"<myclimate><post>postzoneinfo</post>{body}</myclimate>".encode()
+
+
+def build_schedule_post(days: str, periods: Iterable[Period]) -> bytes:
+    """Build a postprogram command, which replaces one range's periods."""
+    body = "".join(_period(period) for period in periods)
+    return (
+        f"<myclimate><post>postprogram</post><range>{escape(days)}</range>"
+        f"{body}</myclimate>"
+    ).encode()
+
+
+def _period(period: Period) -> str:
+    fields = {
+        "time": period.time.strftime("%H%M") if period.time is not None else None,
+        "setPoint": str(period.set_point) if period.set_point is not None else None,
+        "zoneList": ",".join(period.zones) or None,
+        "state": period.state,
+    }
+    body = "".join(
+        f"<{name}>{escape(value)}</{name}>"
+        for name, value in fields.items()
+        if value is not None
+    )
+    return f'<period id="{period.id}">{body}</period>'

@@ -20,7 +20,7 @@ else takes a late schedule for its reply, so the session can go on.
 import asyncio
 import logging
 import xml.etree.ElementTree as ET
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
@@ -28,7 +28,7 @@ from typing import Any
 from . import messages
 from .errors import CommandError, CommandFailure, MyClimateError, NotConnectedError
 from .messages import MessageType
-from .models import Schedule, ZoneInfo
+from .models import Period, Schedule, ZoneInfo
 from .timings import Timings
 
 _LOGGER = logging.getLogger(__name__)
@@ -191,11 +191,22 @@ class Channel:
         Raises ConnectionLost (also when there is no ack in time, which
         ends the session), or CommandError(REJECTED) if the ack is not `ok`.
         """
+        return await self._post(
+            messages.build_post(fields), self._timings.command_ack_timeout
+        )
+
+    async def post_schedule(self, days: str, periods: Iterable[Period]) -> ET.Element:
+        """Send one range's periods and return the ack; raises as `post`."""
+        return await self._post(
+            messages.build_schedule_post(days, periods), self._timings.response_timeout
+        )
+
+    async def _post(self, payload: bytes, wait: float) -> ET.Element:
         async with self._turn:
             ack: ET.Element = await self._exchange(
-                messages.build_post(fields),
+                payload,
                 MessageType.COMMAND_RESULT,
-                self._timings.command_ack_timeout,
+                wait,
                 "no acknowledgement",
             )
         if not messages.command_ok(ack):

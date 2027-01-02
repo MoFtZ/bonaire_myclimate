@@ -16,7 +16,7 @@ from typing import Any
 from . import commands
 from .const import IP_MASK, IPV4_PATTERN, PORT_LOCAL
 from .messages import DiscoveryReply
-from .models import Installation, Schedule, ZoneInfo
+from .models import Installation, Period, Schedule, ZoneInfo
 from .queue import CommandQueue
 from .server import DeviceServer
 from .session import Session, TargetsLookup
@@ -178,6 +178,15 @@ class MyClimateClient:
         Raises CommandError, with TIMEOUT if the unit does not answer.
         """
         return await self._queue.get_schedule()
+
+    async def set_schedule(self, days: str, periods: tuple[Period, ...]) -> Schedule:
+        """Replace the periods of one range of days, and return the schedule.
+
+        `days` is one of RANGE_NAMES, also if the unit groups them otherwise.
+        Raises CommandError (CommandNotAppliedError if the unit has others
+        when it is read back).
+        """
+        return await self._queue.set_schedule(days, periods)
 
     # Wiring
 

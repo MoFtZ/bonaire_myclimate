@@ -94,6 +94,11 @@ The coordinator reads the schedule only in `program`: when it has none, once
 an hour, and before it reports an override, as a schedule edited at the wall
 looks like one until it is read again.
 
+Writing replaces one range of days, whichever ranges the unit has at the
+moment. The schedule is read back afterwards, in the same turn of the queue,
+and has to match: an ack alone is no proof. It is compared day by day, as the
+unit groups the days anew after a change.
+
 ## Rules not to break
 
 - **One request at a time** on a connection. The unit's replies carry no

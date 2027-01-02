@@ -19,7 +19,8 @@ from typing import Any
 from . import commands, messages
 from .channel import Channel, ConnectionLost
 from .errors import CommandError, CommandFailure, CommandNotAppliedError
-from .models import COMMON_ZONE, PER_TYPE_FIELDS, Schedule, ZoneInfo
+from .models import COMMON_ZONE, PER_TYPE_FIELDS, Period, Schedule, ZoneInfo
+from .schedule import has_periods
 from .tasks import TaskFactory
 from .timings import Timings
 
@@ -36,6 +37,7 @@ class _Kind(enum.Enum):
     RAW = "raw"  # sent as given, acknowledged only; a refresh follows it
     REFRESH = "refresh"  # a zone info request
     SCHEDULE = "schedule"  # a schedule request
+    SET_SCHEDULE = "set_schedule"  # one range's periods, then read back
 
 
 # They change nothing, so posts merge across them.
@@ -65,6 +67,8 @@ class _Item:
     overridden: set[str] = field(default_factory=set)
     # Values sent on the way to the requested ones (the zone bridge).
     intermediate: dict[str, str] = field(default_factory=dict)
+    # For SET_SCHEDULE: the range of days and its periods.
+    schedule: tuple[str, tuple[Period, ...]] | None = None
 
 
 def _stands_alone(fields: Mapping[str, str]) -> bool:
@@ -177,6 +181,8 @@ class CommandQueue:
       raw one did, and its effect shows without waiting for the next
       keep-alive. Nobody waits for that refresh, and its failure is not
       the command's.
+    - A schedule is written one range at a time and then read back: an ack
+      alone is no proof. Posts never merge across it.
     - `stop()` fails every command at once with STOPPED: callers do not
       wait out their deadlines once the client stops.
     - `pending` overlays the requested fields until the command finishes,
@@ -280,7 +286,20 @@ class CommandQueue:
         schedule: Schedule = await self._enqueue(_Kind.SCHEDULE, {})
         return schedule
 
-    async def _enqueue(self, kind: _Kind, fields: dict[str, str]) -> Any:
+    async def set_schedule(self, days: str, periods: tuple[Period, ...]) -> Schedule:
+        """Replace the periods of one range of days; the schedule read after."""
+        schedule: Schedule = await self._enqueue(
+            _Kind.SET_SCHEDULE, {}, schedule=(days, periods)
+        )
+        return schedule
+
+    async def _enqueue(
+        self,
+        kind: _Kind,
+        fields: dict[str, str],
+        *,
+        schedule: tuple[str, tuple[Period, ...]] | None = None,
+    ) -> Any:
         if self._stopped:
             raise CommandError(CommandFailure.STOPPED, "Client stopped")
         loop = asyncio.get_running_loop()
@@ -290,7 +309,9 @@ class CommandQueue:
             item.fields.update(fields)
             item.deadline = max(item.deadline, deadline)
         else:
-            item = _Item(kind, fields, deadline, loop.create_future())
+            item = _Item(
+                kind, fields, deadline, loop.create_future(), schedule=schedule
+            )
             item.future.add_done_callback(_retrieve)
             self._waiting.append(item)
             self._wakeup.set()
@@ -426,7 +447,7 @@ class CommandQueue:
         self._update_pending()
 
     async def _run(self, item: _Item) -> Schedule | None:
-        """Run one item; only a schedule request has a result."""
+        """Run one item; only those about the schedule have a result."""
         loop = asyncio.get_running_loop()
         if loop.time() >= item.deadline:
             raise CommandError(CommandFailure.TIMEOUT, "Expired while queued")
@@ -439,6 +460,8 @@ class CommandQueue:
                     self._refresh_next()
                 elif item.kind is _Kind.SCHEDULE:
                     return await self._read_schedule()
+                elif item.schedule is not None:
+                    return await self._write_schedule(*item.schedule)
                 else:
                     await self._attempts(None)
         except TimeoutError:
@@ -456,6 +479,32 @@ class CommandQueue:
                 return await self._channel.get_schedule()
             except ConnectionLost as error:
                 _LOGGER.debug("Schedule not read: %s", error)
+
+    async def _write_schedule(self, days: str, periods: tuple[Period, ...]) -> Schedule:
+        """Send the periods until acknowledged, then check the schedule.
+
+        A refresh follows, as in program the unit may act on the change.
+        """
+        tries = _Tries()
+        while True:
+            await self._channel.wait_live()
+            try:
+                await self._channel.post_schedule(days, periods)
+                break
+            except ConnectionLost as error:
+                self._not_answered(error, tries, sent=error.sent)
+        self._refresh_next()
+        schedule = await self._read_schedule()
+        if not has_periods(schedule, days, periods):
+            _LOGGER.warning(
+                "MyClimate unit acknowledged but did not apply the schedule for "
+                "%s: it has %s, requested %s",
+                days,
+                schedule.ranges,
+                periods,
+            )
+            raise CommandNotAppliedError({days: (str(schedule.ranges), str(periods))})
+        return schedule
 
     async def _run_post(self, item: _Item) -> None:
         await self._channel.wait_live()
@@ -542,23 +591,29 @@ class CommandQueue:
         except ConnectionLost as error:
             # The channel is closed by now, so the next try waits for the
             # next session rather than spinning.
-            if error.sent or acked:
-                tries.used += 1
-                _LOGGER.debug("Attempt %s not confirmed: %s", tries.used, error)
-                if tries.used >= self._timings.command_attempts:
-                    raise CommandError(
-                        CommandFailure.TIMEOUT,
-                        f"Not confirmed after {tries.used} attempts: {error}",
-                    ) from None
-            else:
-                # Nothing went out, so no attempt is used.
-                _LOGGER.debug("Not sent (%s); waiting for the next session", error)
+            self._not_answered(error, tries, sent=error.sent or acked)
             return False
         if verify and fields is not None and reported is not None:
             # A live session has reported zone info since its handshake.
             assert baseline is not None
             self._confirm(fields, baseline, reported)
         return True
+
+    def _not_answered(
+        self, error: ConnectionLost, tries: _Tries, *, sent: bool
+    ) -> None:
+        """Count a try that went out; CommandError once all are used."""
+        if not sent:
+            # Nothing went out, so no attempt is used.
+            _LOGGER.debug("Not sent (%s); waiting for the next session", error)
+            return
+        tries.used += 1
+        _LOGGER.debug("Attempt %s not confirmed: %s", tries.used, error)
+        if tries.used >= self._timings.command_attempts:
+            raise CommandError(
+                CommandFailure.TIMEOUT,
+                f"Not confirmed after {tries.used} attempts: {error}",
+            ) from None
 
     def _confirm(
         self, fields: dict[str, str], baseline: ZoneInfo, reported: ZoneInfo

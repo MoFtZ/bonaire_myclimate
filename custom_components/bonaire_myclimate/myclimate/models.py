@@ -210,6 +210,10 @@ class Period:
         )
 
 
+# How many periods each range of days has.
+PERIODS = 4
+
+
 @dataclass(frozen=True)
 class Schedule:
     """The wall controller's schedule: the periods of each range of days."""

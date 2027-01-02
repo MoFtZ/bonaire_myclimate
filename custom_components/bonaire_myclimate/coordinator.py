@@ -4,7 +4,7 @@ import asyncio
 import ipaddress
 import logging
 import time
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -33,6 +33,7 @@ from .const import (
 from .myclimate import (
     ApplianceType,
     DiscoveryTarget,
+    Entry,
     Installation,
     MyClimateClient,
     MyClimateError,
@@ -40,6 +41,7 @@ from .myclimate import (
     Schedule,
     Timings,
     ZoneInfo,
+    build_periods,
     in_program,
     is_overridden,
 )
@@ -303,10 +305,21 @@ class BonaireCoordinator(DataUpdateCoordinator[BonaireData]):
 
     async def async_get_schedule(self) -> Schedule:
         """Read the schedule from the unit, and keep it."""
-        schedule = await self._client.get_schedule()
-        self._schedule = schedule
+        self._schedule = await self._client.get_schedule()
         self._schedule_read(self._thresholds.schedule_max_age)
-        return schedule
+        return self._schedule
+
+    async def async_set_schedule(
+        self, installation: Installation, days: str, entries: Iterable[Entry]
+    ) -> Schedule:
+        """Replace one range's periods, and keep the schedule read after."""
+        periods = build_periods(installation, entries)
+        self._schedule = await self._client.set_schedule(days, periods)
+        self._schedule_due = time.monotonic() + self._thresholds.schedule_max_age
+        # Not judged at once: the unit takes a moment to follow it.
+        if self._check_schedule(self._client.state):
+            self.async_update_listeners()
+        return self._schedule
 
     async def _async_refresh_schedule(self) -> None:
         try:

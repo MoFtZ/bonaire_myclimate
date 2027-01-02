@@ -1,6 +1,7 @@
 """The client facade against the simulated unit over loopback."""
 
 import asyncio
+import datetime
 import functools
 import socket
 import time
@@ -18,6 +19,7 @@ from myclimate.errors import (
     InvalidCommandError,
 )
 from myclimate.models import ZoneInfo
+from myclimate.schedule import Entry, build_periods
 from myclimate.server import DeviceServer
 from myclimate.timings import Timings
 
@@ -129,6 +131,81 @@ class TestSchedule(ClientTestCase):
         with self.assertRaises(CommandError) as raised:
             await reading
         self.assertIs(raised.exception.reason, CommandFailure.STOPPED)
+
+
+class TestSetSchedule(ClientTestCase):
+    def periods(self, client: MyClimateClient):
+        entry = Entry(datetime.time(6, 30), 21, ("1",))
+        return build_periods(client.state.installation, [entry])
+
+    async def test_written_and_read_back(self):
+        client = await self.start()
+        before = await client.get_schedule()
+        periods = self.periods(client)
+        schedule = await client.set_schedule("weekend", periods)
+        self.assertEqual(schedule.ranges["weekend"], periods)
+        self.assertEqual(schedule.ranges["weekday"], before.ranges["weekday"])
+        self.assertEqual(self.unit.schedule_posts, ["weekend"])
+        self.assertEqual(self.unit.posts, [])
+
+    async def test_days_the_unit_groups_otherwise(self):
+        client = await self.start()
+        periods = self.periods(client)
+        # Written to `weekday` and `weekend`, which the unit then splits up,
+        # and joins again.
+        schedule = await client.set_schedule("thursday", periods)
+        self.assertEqual(len(schedule.ranges), 7)
+        self.assertEqual(schedule.ranges["thursday"], periods)
+        self.assertNotEqual(schedule.ranges["friday"], periods)
+        schedule = await client.set_schedule("all", periods)
+        self.assertEqual(dict(schedule.ranges), {"all": periods})
+        schedule = await client.set_schedule("sunday", periods)
+        self.assertEqual(dict(schedule.ranges), {"all": periods})
+        self.assertEqual(self.unit.schedule_posts, ["thursday", "all", "sunday"])
+
+    async def test_not_kept(self):
+        client = await self.start()
+        self.unit.keep_schedule = True
+        with (
+            self.assertLogs("myclimate", "WARNING"),
+            self.assertRaises(CommandError) as raised,
+        ):
+            await client.set_schedule("weekend", self.periods(client))
+        self.assertIs(raised.exception.reason, CommandFailure.NOT_APPLIED)
+
+    async def test_rejected(self):
+        client = await self.start()
+        self.unit.ack_script = [(0.0, "error")]
+        with self.assertRaises(CommandError) as raised:
+            await client.set_schedule("weekend", self.periods(client))
+        self.assertIs(raised.exception.reason, CommandFailure.REJECTED)
+        self.assertEqual(self.unit.schedule_posts, ["weekend"])
+
+    async def test_sent_again_on_the_next_session(self):
+        client = await self.start()
+        self.unit.ack_script = [(0.0, None)]
+        periods = self.periods(client)
+        schedule = await client.set_schedule("weekend", periods)
+        self.assertEqual(schedule.ranges["weekend"], periods)
+        self.assertEqual(self.unit.schedule_posts, ["weekend"] * 2)
+        self.assertEqual(self.unit.connections, 2)
+
+    async def test_never_acknowledged(self):
+        client = await self.start()
+        self.unit.ack_script = [(0.0, None)] * 9
+        with self.assertRaises(CommandError) as raised:
+            await client.set_schedule("weekend", self.periods(client))
+        self.assertIs(raised.exception.reason, CommandFailure.TIMEOUT)
+        self.assertEqual(len(self.unit.schedule_posts), FAST.command_attempts)
+
+    async def test_settings_around_it_stay_apart(self):
+        client = await self.start()
+        await asyncio.gather(
+            client.send({"setPoint": "24"}),
+            client.set_schedule("weekend", self.periods(client)),
+            client.send({"mode": "econ"}),
+        )
+        self.assertEqual(self.unit.posts, [{"setPoint": "24"}, {"mode": "econ"}])
 
 
 class TestLifecycle(ClientTestCase):

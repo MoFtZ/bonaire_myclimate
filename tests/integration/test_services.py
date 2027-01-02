@@ -3,14 +3,24 @@
 from dataclasses import replace
 
 import pytest
-from homeassistant.core import Event, HomeAssistant, SupportsResponse, callback
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.core import (
+    Context,
+    Event,
+    HomeAssistant,
+    SupportsResponse,
+    callback,
+)
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.setup import async_setup_component
 
 from custom_components.bonaire_myclimate.const import DOMAIN
 from custom_components.bonaire_myclimate.schema import vol
 from tests.integration.common import external, set_up, until
-from tests.integration.plugin import MockConfigEntry
+from tests.integration.plugin import MockConfigEntry, MockUser
 from tests.sim.unit import SimulatedUnit
 
 GET_SCHEDULE = "get_schedule"
@@ -169,6 +179,7 @@ async def test_service_registered_once(
         GET_SCHEDULE,
         SERVICE,
         SET_CLIMATE,
+        "set_schedule",
         SET_ZONES,
     ]
     assert hass.services.async_services_for_domain(DOMAIN)[SERVICE] is registered
@@ -507,3 +518,142 @@ async def test_get_schedule_not_loaded(hass: HomeAssistant) -> None:
         )
 
     assert raised.value.translation_key == "not_loaded"
+
+
+async def set_schedule(hass: HomeAssistant, **data: object) -> None:
+    await hass.services.async_call(
+        DOMAIN, "set_schedule", {"days": "weekday", **data}, blocking=True
+    )
+
+
+async def test_set_schedule(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, unit: SimulatedUnit
+) -> None:
+    unit.posts.clear()
+    await set_schedule(
+        hass,
+        periods=[
+            {"time": "08:30"},
+            {"time": "06:30", "temperature": 21, "zones": ["1"]},
+        ],
+    )
+
+    response = await hass.services.async_call(
+        DOMAIN, GET_SCHEDULE, {}, blocking=True, return_response=True
+    )
+    unused = {"state": "disabled", "time": None, "temperature": None, "zones": []}
+    assert response["schedule"]["weekday"] == [
+        {
+            "period": "1",
+            "state": "active",
+            "time": "06:30",
+            "temperature": 21,
+            "zones": ["1"],
+        },
+        {
+            "period": "2",
+            "state": "idle",
+            "time": "08:30",
+            "temperature": None,
+            "zones": [],
+        },
+        {"period": "3", **unused},
+        {"period": "4", **unused},
+    ]
+    assert unit.schedule_posts == ["weekday"]
+    assert unit.posts == []
+
+
+@pytest.mark.parametrize(
+    ("data", "key"),
+    [
+        ({"periods": [{"time": "06:30", "temperature": 40}]}, "out_of_range"),
+        ({"periods": [{"time": "06:30"}, {"time": "06:30"}]}, "same_time"),
+        (
+            {"periods": [{"time": "06:30", "temperature": 21, "zones": ["9"]}]},
+            "zone_unavailable",
+        ),
+    ],
+)
+async def test_set_schedule_refused(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+    unit: SimulatedUnit,
+    data: dict[str, object],
+    key: str,
+) -> None:
+    with pytest.raises(ServiceValidationError) as raised:
+        await set_schedule(hass, **data)
+
+    assert raised.value.translation_key == key
+    assert unit.schedule_posts == []
+
+
+@pytest.mark.parametrize(
+    "periods",
+    [
+        None,
+        [{"temperature": 21}],
+        [{"time": "06:30", "zones": ["1"]}],
+        [{"time": "06:30", "temperature": 21, "zones": []}],
+        [{"time": f"0{n}:00"} for n in range(5)],
+    ],
+)
+async def test_set_schedule_invalid_data(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+    unit: SimulatedUnit,
+    periods: object,
+) -> None:
+    with pytest.raises(vol.Invalid):
+        await set_schedule(hass, periods=periods)
+
+    assert unit.schedule_posts == []
+
+
+async def test_set_schedule_unknown_days(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, unit: SimulatedUnit
+) -> None:
+    with pytest.raises(vol.Invalid):
+        await set_schedule(hass, days="someday", periods=[])
+
+    assert unit.schedule_posts == []
+
+
+async def test_set_schedule_days_the_unit_groups_otherwise(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, unit: SimulatedUnit
+) -> None:
+    await set_schedule(hass, days="Thursday", periods=[{"time": "08:30"}])
+
+    assert unit.schedule_posts == ["thursday"]
+    # Nothing is read before it, only after.
+    assert unit.received.count(b"<myclimate><get>getprogram</get></myclimate>") == 1
+
+
+async def test_set_schedule_not_kept(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, unit: SimulatedUnit
+) -> None:
+    unit.keep_schedule = True
+
+    with pytest.raises(HomeAssistantError) as raised:
+        await set_schedule(hass, periods=[])
+
+    assert raised.value.translation_key == "not_applied"
+
+
+async def test_set_schedule_is_for_administrators(
+    hass: HomeAssistant,
+    loaded_entry: MockConfigEntry,
+    unit: SimulatedUnit,
+    hass_read_only_user: MockUser,
+) -> None:
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "set_schedule",
+            {"days": "weekday", "periods": []},
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+
+    assert unit.schedule_posts == []

@@ -75,6 +75,34 @@ get_schedule:
       selector:
         config_entry:
           integration: bonaire_myclimate
+set_schedule:
+  fields:
+    days:
+      required: true
+      example: weekday
+      selector:
+        select:
+          options:
+            - all
+            - weekday
+            - weekend
+            - monday
+            - tuesday
+            - wednesday
+            - thursday
+            - friday
+            - saturday
+            - sunday
+    periods:
+      required: true
+      example: '[{"time": "06:30", "temperature": 21, "zones": ["1"]}, {"time": "08:30"}]'
+      selector:
+        object:
+    config_entry_id:
+      required: false
+      selector:
+        config_entry:
+          integration: bonaire_myclimate
 send_raw_command:
   fields:
     raw_command:

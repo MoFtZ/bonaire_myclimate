@@ -19,6 +19,7 @@ class InvalidCommandReason(StrEnum):
     LAST_ZONE = "last_zone"
     MODE_UNAVAILABLE = "mode_unavailable"
     OUT_OF_RANGE = "out_of_range"
+    SAME_TIME = "same_time"
     SETTING_NOT_IN_MODE = "setting_not_in_mode"
     SYSTEM_OFF = "system_off"
     TEMPERATURE_NEEDS_MODE = "temperature_needs_mode"

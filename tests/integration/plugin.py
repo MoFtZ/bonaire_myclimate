@@ -5,14 +5,24 @@ pytest-homeassistant-custom-component. Their fixtures have the same names.
 """
 
 try:
-    from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
+    from pytest_homeassistant.common import (
+        MockConfigEntry,
+        MockUser,
+        async_fire_time_changed,
+    )
     from pytest_homeassistant.typing import ClientSessionGenerator
 except ModuleNotFoundError:
     # compat(2026.11): delete this module, import from pytest_homeassistant
     from pytest_homeassistant_custom_component.common import (
         MockConfigEntry,
+        MockUser,
         async_fire_time_changed,
     )
     from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
 
-__all__ = ["ClientSessionGenerator", "MockConfigEntry", "async_fire_time_changed"]
+__all__ = [
+    "ClientSessionGenerator",
+    "MockConfigEntry",
+    "MockUser",
+    "async_fire_time_changed",
+]

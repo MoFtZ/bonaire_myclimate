@@ -187,6 +187,34 @@ Each range has four periods. One that turns the system on is `active`, with
 a temperature and zones, and one that turns it off is `idle`. A period not in
 use is `disabled`.
 
+### `bonaire_myclimate.set_schedule`
+
+Replaces the schedule at the wall controller for one range of days. Only
+administrators can use it, and automations.
+
+```yaml
+action: bonaire_myclimate.set_schedule
+data:
+  days: weekday
+  periods:
+    - time: "06:30"
+      temperature: 21
+      zones: ["1"]
+    - time: "08:30"
+```
+
+`days` is `all`, `weekday`, `weekend` or one day, such as `monday`. Give up
+to four periods: one with a `temperature` turns the system on, in every zone
+unless `zones` is given, and one without turns it off. **All the old periods of those days are
+replaced**, so include the ones to keep; `periods: []` clears them.
+
+The unit groups the days by itself: once Monday to Friday are the same, and
+Saturday and Sunday too, `get_schedule` returns `weekday` and `weekend`.
+
+The schedule is shared by heating and cooling, and says nothing of which is
+used. The change is read back from the unit, which takes several seconds, and
+gives an error if the unit did not keep it.
+
 ### `bonaire_myclimate.send_raw_command`
 
 Sends fields to the unit exactly as given, for settings Home Assistant does

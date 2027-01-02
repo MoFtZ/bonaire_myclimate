@@ -27,6 +27,9 @@
     "get_schedule": {
       "service": "mdi:calendar-clock"
     },
+    "set_schedule": {
+      "service": "mdi:calendar-edit"
+    },
     "send_raw_command": {
       "service": "mdi:console"
     }

@@ -135,9 +135,33 @@ The schedule set at the wall controller, which the unit follows in
 `weekend`, a second or two apart, with nothing to mark the last. It does not
 say whether it is for heating or cooling.
 
+The unit chooses the ranges: `all` if every day is the same, `weekday` and
+`weekend` if the days within each are, and otherwise one for each day, from
+`monday`. They change as the schedule does.
+
 Each range has four periods. One that turns the system on is `active`, with
 a set point and zones. One that turns it off is `idle`, with only a time. A
 period not in use is `disabled`. `time` is `HHMM`.
+
+A post replaces the periods of one range, and always has all four:
+
+```xml
+<myclimate>
+  <post>postprogram</post>
+  <range>weekday</range>
+  <period id="1">
+    <time>0630</time>
+    <setPoint>21</setPoint>
+    <zoneList>1</zoneList>
+    <state>active</state>
+  </period>
+  <period id="2"><time>0830</time><state>idle</state></period>
+  <period id="3"><state>disabled</state></period>
+  <period id="4"><state>disabled</state></period>
+</myclimate>
+```
+
+The ack is `<response>postprogram</response>` with a `result`.
 
 ### Delete
 
